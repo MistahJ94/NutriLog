@@ -1,0 +1,970 @@
+/* UI-FINAL-001 — Approved NutriLog dark-glass visual direction.
+   Pure presentation layer: no data, navigation, synchronization or logging handlers changed.
+   Existing user-selected light mode and accent palettes remain available. */
+:root[data-mode="dark"] {
+  --nl-backdrop: #07111e;
+  --nl-panel: #0c1b2b;
+  --nl-panel-raised: #112439;
+  --nl-line: #294057;
+  --nl-ink: #f5f9ff;
+  --nl-muted: #a6b8cb;
+}
+:root[data-mode="light"], :root:not([data-mode]) {
+  --nl-backdrop: #eaf0f5;
+  --nl-panel: #ffffff;
+  --nl-panel-raised: #f2f6fa;
+  --nl-line: #d1dce6;
+  --nl-ink: #182b3d;
+  --nl-muted: #52667b;
+}
+body { background: var(--nl-backdrop); padding: 0; }
+#root { max-width: none; width: 100%; }
+.app { min-height: 100vh; border: 0; border-radius: 0; box-shadow: none; background: var(--nl-backdrop); color: var(--nl-ink); }
+.app > .header {
+  background: var(--nl-panel); color: var(--nl-ink); text-align: left;
+  border-right: 1px solid var(--nl-line); border-bottom: 0;
+  padding: 22px 15px; min-width: 0;
+}
+.app > .header > h1 { color: var(--nl-ink); font-size: 1.55rem; line-height: 1.25; font-weight: 800; letter-spacing: -.035em; margin: 0 0 8px; }
+.app > .header > p { color: var(--nl-muted); font-size: .77rem; line-height: 1.4; margin: 0 0 16px; opacity: 1; }
+.app > .header .nutrilog-header-sync { margin: 0 0 12px; justify-content: flex-start; }
+.app > .header .tab-navigation { display: flex; flex-direction: column; align-items: stretch; gap: 5px; margin: 8px 0 0; }
+.app > .header .tab-navigation > .tab-btn { width: 100%; min-width: 0; justify-content: flex-start; display: flex; align-items: center; gap: 11px; padding: 11px 12px; margin: 0; border-radius: 11px; border: 1px solid transparent; background: transparent; color: var(--nl-muted) !important; font-size: .88rem; font-weight: 600; text-align: left; }
+.app > .header .tab-navigation > .tab-btn:hover { background: color-mix(in srgb, var(--accent) 10%, var(--nl-panel)); color: var(--nl-ink) !important; }
+.app > .header .tab-navigation > .tab-btn.active { background: color-mix(in srgb, var(--accent) 20%, var(--nl-panel)); border-color: color-mix(in srgb, var(--accent) 45%, transparent); color: var(--accent) !important; box-shadow: inset 3px 0 0 var(--accent); }
+.app > .main-content { padding: clamp(16px, 2.2vw, 36px); min-width: 0; background: radial-gradient(ellipse at 55% -30%, color-mix(in srgb, var(--accent) 8%, transparent), transparent 60%), var(--nl-backdrop); }
+.app .tracker-dashboard-header { justify-content: center; text-align: center; margin-bottom: 20px; }
+.app .tracker-dashboard-header h2 { color: var(--nl-ink); font-size: 1.35rem; font-weight: 800; }
+.app .tracker-dashboard-header p { color: var(--nl-muted); }
+.app .nutrilog-history-calendar-toggle { margin-top: 9px; background: var(--nl-panel-raised); border-color: var(--nl-line); color: var(--nl-ink); border-radius: 10px; }
+.app .nutrilog-daily-overview {
+  background: linear-gradient(145deg, color-mix(in srgb, var(--accent) 5%, var(--nl-panel)), var(--nl-panel));
+  border: 1px solid var(--nl-line); border-radius: 19px; padding: clamp(20px, 2.3vw, 34px);
+  box-shadow: 0 16px 36px rgba(0,0,0,.14); gap: clamp(16px, 3vw, 42px); color: var(--nl-ink);
+}
+.app .nutrilog-calorie-ring { width: 228px; height: 228px; padding: 13px; box-shadow: 0 0 26px color-mix(in srgb, var(--ring-color, var(--accent)) 17%, transparent); }
+.app .nutrilog-calorie-ring-inner { background: var(--nl-panel); color: var(--nl-ink); }
+.app .nutrilog-calorie-ring-inner strong { color: var(--nl-ink); font-size: 2rem; }
+.app .nutrilog-calorie-ring-inner span, .app .nutrilog-macro-summary small { color: var(--nl-muted); }
+.app .nutrilog-calorie-ring-inner .nutrilog-calorie-percent { color: var(--ring-color, var(--accent)); font-size: 1.05rem; }
+.app .nutrilog-macro-overview { max-width: none; width: 100%; gap: clamp(8px, 1.7vw, 24px); }
+.app .nutrilog-macro-summary { color: var(--nl-ink); gap: 5px; }
+.app .nutrilog-macro-summary strong { color: var(--nl-ink); font-size: .88rem; }
+.app .nutrilog-macro-percent { color: var(--macro-color, var(--nl-ink)); font-size: 1rem; font-weight: 800; }
+.app .nutrilog-macro-circle { width: clamp(66px, 7.4vw, 106px); height: clamp(66px, 7.4vw, 106px); filter: drop-shadow(0 0 8px color-mix(in srgb, var(--macro-color) 22%, transparent)); }
+.app .nutrilog-macro-circle::before { background: var(--nl-panel); inset: 9px; }
+.app .nutrilog-macro-circle span { font-size: clamp(1.25rem, 2vw, 1.8rem); }
+.app .section, .app .nutrilog-history-calendar, .app .nutrilog-quick-add { background: var(--nl-panel); border: 1px solid var(--nl-line); border-radius: 17px; color: var(--nl-ink); box-shadow: 0 9px 25px rgba(0,0,0,.08); }
+.app .section h2, .app .section h3 { color: var(--nl-ink); }
+.app .nutrilog-quick-add-heading p { color: var(--nl-muted); }
+.app .nutrilog-quick-add input, .app .nutrilog-quick-add select { background: var(--nl-panel-raised); border-color: var(--nl-line); color: var(--nl-ink); }
+.app .nutrilog-quick-filter { background: var(--nl-panel-raised); border-color: var(--nl-line); color: var(--nl-ink); }
+.app .nutrilog-quick-filter.is-active { background: color-mix(in srgb, var(--accent) 22%, var(--nl-panel)); border-color: var(--accent); color: var(--accent); }
+.app .nutrilog-history-day.selected { background: var(--accent); border-color: var(--accent); color: white; }
+.app .nutrilog-history-weekday, .app .nutrilog-history-calendar-legend { color: var(--nl-muted); }
+@media (min-width: 1000px) {
+  .app { display: grid; grid-template-columns: 218px minmax(0, 1fr); align-items: start; }
+  .app > .header { grid-column: 1; grid-row: 1; position: sticky; top: 0; height: 100vh; overflow-y: auto; }
+  .app > .main-content { grid-column: 2; grid-row: 1; min-height: 100vh; }
+  .app .nutrilog-daily-overview { grid-template-columns: minmax(210px, 250px) minmax(0, 1fr); }
+  .app .nutrilog-quick-add { max-width: none; }
+}
+@media (min-width: 641px) and (max-width: 999px) {
+  .app > .header { border-right: 0; border-bottom: 1px solid var(--nl-line); padding: 14px 20px; }
+  .app > .header .tab-navigation { flex-direction: row; flex-wrap: wrap; }
+  .app > .header .tab-navigation > .tab-btn { width: auto; }
+}
+@media (max-width: 640px) {
+  body { padding: 0 0 calc(78px + env(safe-area-inset-bottom, 0px)); background: var(--nl-backdrop); }
+  .app { min-height: 100vh; border-radius: 0; }
+  .app > .header { padding: 14px 16px 10px; border: 0; border-bottom: 1px solid var(--nl-line); }
+  .app > .header > h1 { font-size: 1.25rem; margin-bottom: 0; }
+  .app > .header > p { display: none; }
+  .app > .header .nutrilog-header-sync { margin: 8px 0 0; }
+  .app > .main-content { padding: 16px 12px 24px; }
+  .app .nutrilog-daily-overview { padding: 20px 9px; gap: 21px; border-radius: 17px; }
+  .app .nutrilog-calorie-ring { width: 192px; height: 192px; }
+  .app .nutrilog-macro-overview { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
+  .app .nutrilog-macro-circle { width: clamp(51px, 15vw, 67px); height: clamp(51px, 15vw, 67px); }
+  .app .nutrilog-macro-circle::before { inset: 6px; }
+  .app .nutrilog-macro-summary { font-size: .73rem; }
+  .app .nutrilog-macro-summary strong { font-size: .73rem; }
+  .app .nutrilog-macro-summary small { font-size: .65rem; }
+  .app .nutrilog-macro-percent { font-size: .83rem; }
+  .app > .header .tab-navigation:not(.tab-navigation-customizing) { background: var(--nl-panel) !important; border-top: 1px solid var(--nl-line); box-shadow: 0 -8px 30px rgba(0,0,0,.32); }
+  .app > .header .tab-navigation:not(.tab-navigation-customizing) > .tab-btn.mobile-primary-tab,
+  .app > .header .tab-navigation:not(.tab-navigation-customizing) > .tab-btn.mobile-more-toggle { color: var(--nl-muted) !important; background: transparent; border: 0; box-shadow: none; justify-content: center; text-align: center; gap: 3px; }
+  .app > .header .tab-navigation:not(.tab-navigation-customizing) > .tab-btn.active { color: var(--accent) !important; background: color-mix(in srgb, var(--accent) 14%, var(--nl-panel)); }
+  .app > .header .tab-navigation:not(.tab-navigation-customizing) > .mobile-secondary-tabs { background: var(--nl-panel); border: 1px solid var(--nl-line); color: var(--nl-ink); }
+  .app > .header .tab-navigation:not(.tab-navigation-customizing) .mobile-secondary-menu-tab { color: var(--nl-ink); background: var(--nl-panel-raised); border: 1px solid var(--nl-line); }
+}
+
+/* UI-FINAL-002 — consolidated dashboard layout; original functionality and goal-relative colors preserved. */
+:root[data-mode="dark"] {
+  --nl-glass: rgba(9, 24, 40, .79);
+  --nl-glass-raised: rgba(16, 35, 56, .84);
+}
+:root[data-mode="light"], :root:not([data-mode]) {
+  --nl-glass: rgba(255,255,255,.87);
+  --nl-glass-raised: rgba(244,248,252,.91);
+}
+.app > .header { background: var(--nl-glass); backdrop-filter: blur(16px); }
+.app > .main-content { background: radial-gradient(ellipse at 45% 0%, color-mix(in srgb, var(--accent) 7%, transparent), transparent 46%), linear-gradient(130deg, var(--nl-backdrop), var(--nl-panel)); }
+.app .nutrilog-daily-overview,
+.app .nutrilog-daily-summary,
+.app .nutrilog-quick-add,
+.app .nutrilog-history-calendar,
+.app .nutrilog-tracker-food-log {
+  background: var(--nl-glass); border: 1px solid var(--nl-line); border-radius: 17px;
+  backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+  box-shadow: 0 12px 32px rgba(0,0,0,.16); min-width: 0;
+}
+.app .nutrilog-daily-summary { padding: 18px 16px; color: var(--nl-ink); }
+.app .nutrilog-daily-summary-title h2 { font-size: 1rem; margin: 0 0 14px; color: var(--nl-ink); }
+.app .nutrilog-daily-summary-row { display: grid; grid-template-columns: minmax(0,1fr) auto 48px; gap: 9px; align-items: center; padding: 10px 5px; border-top: 1px solid color-mix(in srgb, var(--nl-line) 58%, transparent); font-size: .78rem; }
+.app .nutrilog-daily-summary-row > span:nth-child(2) { color: var(--nl-muted); white-space: nowrap; }
+.app .nutrilog-daily-summary-row strong { text-align: right; }
+.app .nutrilog-daily-overview { padding: 18px 20px; gap: 18px; }
+.app .nutrilog-calorie-ring { width: clamp(165px, 15vw, 215px); height: clamp(165px, 15vw, 215px); }
+.app .nutrilog-macro-overview { gap: 10px; }
+.app .nutrilog-macro-circle { width: clamp(72px, 7vw, 106px); height: clamp(72px, 7vw, 106px); }
+.app .nutrilog-quick-add, .app .nutrilog-history-calendar, .app .nutrilog-tracker-food-log { padding: 17px; margin: 0; }
+.app .nutrilog-quick-add h2, .app .nutrilog-tracker-food-log h2 { font-size: 1.05rem; }
+.app .nutrilog-quick-add-heading p { font-size: .77rem; }
+.app .nutrilog-history-calendar { align-self: start; }
+.app .nutrilog-tracker-food-log { align-self: start; overflow: auto; }
+.app .tracker-dashboard-header { margin: 0; }
+.app .nutrilog-quick-add-form { gap: 9px; }
+@media (min-width: 1100px) {
+  .app > .main-content:has(> .tracker-dashboard-header) {
+    display: grid;
+    grid-template-columns: minmax(0, 1.28fr) minmax(270px, .92fr) minmax(275px, .82fr);
+    grid-template-areas: "head head head" "rings rings rings" "quick calendar foodlog";
+    gap: 12px; align-content: start;
+    padding: 24px clamp(16px, 1.5vw, 26px);
+  }
+  .app > .main-content > .tracker-dashboard-header { grid-area: head; }
+  .app > .main-content > .nutrilog-daily-overview { grid-area: rings; }
+  .app > .main-content > .nutrilog-daily-summary { grid-area: summary; }
+  .app > .main-content > .nutrilog-quick-add { grid-area: quick; }
+  .app > .main-content > .nutrilog-history-calendar { grid-area: calendar; }
+  .app > .main-content > .nutrilog-tracker-food-log { grid-area: foodlog; max-height: 490px; }
+  .app .nutrilog-daily-overview { grid-template-columns: minmax(165px, 205px) minmax(0,1fr); }
+  .app .nutrilog-macro-overview { grid-template-columns: repeat(4,minmax(0,1fr)); }
+  .app .nutrilog-quick-add-form { grid-template-columns: minmax(0,1fr); }
+  .app .nutrilog-quick-add-form > * { grid-column: 1 / -1; }
+  .app .nutrilog-quick-add-form > .nutrilog-quick-field { justify-self: start; }
+}
+@media (min-width: 1100px) and (max-width: 1450px) {
+  .app > .main-content:has(> .tracker-dashboard-header) { grid-template-columns: minmax(0,1fr) minmax(0,1fr); grid-template-areas: "head head" "rings rings" "quick calendar" "foodlog foodlog"; }
+  .app .nutrilog-daily-summary { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 4px; }
+  .app .nutrilog-daily-summary-title { grid-column: 1/-1; }
+  .app .nutrilog-daily-summary-row { display: flex; flex-direction: column; align-items: start; }
+}
+@media (max-width: 1099px) {
+  .app .nutrilog-daily-summary { margin: 12px 0; }
+  .app .nutrilog-history-calendar { margin: 12px 0; }
+}
+@media (max-width: 640px) {
+  .app .nutrilog-daily-overview { padding: 18px 10px; }
+  .app .nutrilog-daily-summary-row { font-size: .73rem; }
+  .app .nutrilog-daily-summary-row > span:nth-child(2) { white-space: normal; }
+}
+
+/* UI-FINAL-003: approved mountain backdrop, compact desktop dashboard and responsive glass. */
+:root[data-mode="dark"] { --nl-glass: rgba(8, 20, 35, .70); --nl-glass-raised: rgba(15, 30, 47, .82); }
+:root[data-mode="dark"] body,
+:root[data-mode="dark"] .app { background-color: #081625; }
+:root[data-mode="dark"] .app > .main-content {
+  background: linear-gradient(90deg, rgba(5,13,25,.61), rgba(5,13,25,.36)), url('./assets/nutrilog-mountain-background.png') center center / cover fixed;
+}
+:root[data-mode="dark"] .app > .header { background: rgba(6,17,31,.80); }
+:root[data-mode="dark"] .app .nutrilog-daily-overview,
+:root[data-mode="dark"] .app .nutrilog-quick-add,
+:root[data-mode="dark"] .app .nutrilog-history-calendar,
+:root[data-mode="dark"] .app .nutrilog-tracker-food-log { background: rgba(8,22,38,.72); border-color: rgba(165,195,220,.18); backdrop-filter: blur(14px); }
+.app .nutrilog-history-day-dots { display:flex; gap:3px; justify-content:center; align-items:center; min-height:5px; }
+.app .nutrilog-history-dot.is-consumed { background: #52d48d; }
+.app .nutrilog-history-dot.is-scheduled { background: #f4c14e; }
+.app .nutrilog-history-calendar-legend { display:flex; flex-wrap:wrap; gap:6px; align-items:center; font-size:.69rem; margin:9px 0 0; }
+.app .nutrilog-history-calendar-legend .nutrilog-history-dot { display:inline-block; width:7px; height:7px; border-radius:50%; }
+.app .nutrilog-history-day { min-height:32px; gap:2px; padding:2px; font-size:.78rem; }
+.app .nutrilog-history-calendar-grid { gap:2px; }
+.app .nutrilog-history-calendar-nav { margin-bottom:7px; }
+.app .nutrilog-history-calendar-nav .btn { min-height:29px; padding:3px 9px; }
+.app .nutrilog-history-weekday { font-size:.68rem; }
+.app .nutrilog-quick-add-heading p { margin:2px 0 6px; line-height:1.3; }
+.app .nutrilog-quick-add-form { gap:7px; }
+.app .nutrilog-quick-add, .app .nutrilog-history-calendar, .app .nutrilog-tracker-food-log { padding:13px; }
+.app .nutrilog-quick-add h2, .app .nutrilog-tracker-food-log h2 { margin:0 0 5px; }
+.app .nutrilog-daily-overview { padding:12px 17px; gap:12px; }
+.app .nutrilog-calorie-ring { width:clamp(132px,11vw,166px); height:clamp(132px,11vw,166px); }
+.app .nutrilog-calorie-ring-inner strong { font-size:1.6rem; }
+.app .nutrilog-macro-circle { width:clamp(58px,5.7vw,80px); height:clamp(58px,5.7vw,80px); }
+.app .nutrilog-macro-overview { gap:5px; }
+.app .nutrilog-macro-summary { gap:2px; }
+.app .tracker-dashboard-header { margin:0; min-height:0; }
+.app .tracker-dashboard-header h2 { margin:0; font-size:1.18rem; }
+.app .tracker-dashboard-header .nutrilog-tracker-date { margin:2px 0; font-size:.8rem; }
+.app .nutrilog-history-calendar-toggle { margin-top:4px; padding:5px 10px; font-size:.76rem; }
+@media (min-width:1000px) {
+  .app { grid-template-columns:195px minmax(0,1fr); }
+  .app > .header { display:flex; flex-direction:column; padding:17px 11px; }
+  .app > .header > h1 { font-size:1.38rem; }
+  .app > .header .tab-navigation { flex:1; gap:2px; }
+  .app > .header .tab-navigation > .tab-btn { padding:8px 10px; font-size:.8rem; }
+  .app > .header .tab-navigation > .tab-customize-toggle { margin-top:auto; border-top:1px solid var(--nl-line); border-radius:0; padding-top:15px; }
+  .app > .main-content:has(> .tracker-dashboard-header) { display:grid; grid-template-columns:minmax(0,1.08fr) minmax(245px,.94fr) minmax(260px,1fr); grid-template-areas:"head head head" "rings rings rings" "quick calendar foodlog"; gap:10px; align-content:start; padding:14px clamp(12px,1.4vw,22px); }
+  .app > .main-content > .tracker-dashboard-header { grid-area:head; display:flex; flex-direction:row-reverse; align-items:center; justify-content:space-between; text-align:center; }
+  .app > .main-content > .tracker-dashboard-header > div { width:auto; }
+  .app > .main-content > .tracker-dashboard-header > .nutrilog-header-sync { margin:0; }
+  .app > .main-content > .nutrilog-daily-overview { grid-area:rings; grid-template-columns:minmax(132px,170px) minmax(0,1fr); }
+  .app > .main-content > .nutrilog-quick-add { grid-area:quick; }
+  .app > .main-content > .nutrilog-history-calendar { grid-area:calendar; }
+  .app > .main-content > .nutrilog-tracker-food-log { grid-area:foodlog; max-height:none; overflow:visible; }
+  .app .nutrilog-macro-overview { grid-template-columns:repeat(4,minmax(0,1fr)); }
+  .app .nutrilog-quick-add-form { grid-template-columns:minmax(0,1fr); }
+  .app .nutrilog-quick-add-form > * { grid-column:1/-1; }
+}
+@media (min-width:1000px) and (max-width:1299px) {
+  .app > .main-content:has(> .tracker-dashboard-header) { grid-template-columns:repeat(2,minmax(0,1fr)); grid-template-areas:"head head" "rings rings" "quick calendar" "foodlog foodlog"; }
+}
+@media (max-width:999px) { .app .tracker-dashboard-header > .nutrilog-header-sync { margin:0 0 8px; } }
+@media (max-width:640px) {
+  :root[data-mode="dark"] .app > .main-content { background-attachment:scroll; background-position:center top; }
+  .app .nutrilog-calorie-ring { width:168px; height:168px; }
+  .app .nutrilog-macro-circle { width:clamp(49px,13vw,65px); height:clamp(49px,13vw,65px); }
+  .app .nutrilog-daily-overview { padding:13px 8px; }
+  .app .nutrilog-history-calendar { padding:12px; }
+}
+
+/* UI-FINAL-003A — logo, compact desktop density, functional More, and tablet navigation. */
+.app > .header > .nutrilog-brand { display:flex; align-items:center; gap:8px; white-space:nowrap; }
+.app .nutrilog-brand-mark { width:156px; max-width:100%; height:52px; object-fit:contain; object-position:left center; flex-shrink:0; }
+.app .nutrilog-quick-add, .app .nutrilog-tracker-food-log { height:auto; min-height:0; align-self:start; }
+.app .nutrilog-tracker-food-log .empty-state { padding:14px 8px; min-height:0; }
+:root[data-mode="dark"] .app .nutrilog-quick-add,
+:root[data-mode="dark"] .app .nutrilog-history-calendar,
+:root[data-mode="dark"] .app .nutrilog-tracker-food-log,
+:root[data-mode="dark"] .app .nutrilog-daily-overview { background:rgba(8,22,38,.62); }
+@media (min-width:1101px) and (hover:hover) {
+  .app > .header .tab-navigation:not(.tab-navigation-customizing) > .mobile-more-toggle { display:flex !important; }
+  .app > .header .tab-navigation:not(.tab-navigation-customizing) > .mobile-secondary-tabs { display:none; position:static; padding:6px 0 8px 12px; background:transparent; border-left:1px solid var(--nl-line); }
+  .app > .header .tab-navigation:not(.tab-navigation-customizing) > .mobile-secondary-tabs[aria-hidden="false"] { display:grid; gap:4px; }
+  .app > .header .tab-navigation:not(.tab-navigation-customizing) .mobile-secondary-menu-tab { width:100%; display:flex; justify-content:flex-start; align-items:center; gap:8px; padding:8px; border-radius:9px; background:var(--nl-panel-raised); color:var(--nl-ink); }
+  .app > .header .tab-navigation > .tab-btn[data-tab-id="settings"] { margin-top:12px; border-top:1px solid var(--nl-line); border-radius:0; padding-top:14px; }
+  .app > .header .tab-navigation > .mobile-more-toggle { border-top:1px solid var(--nl-line); }
+}
+@media (min-width:1000px) {
+  .app > .main-content:has(> .tracker-dashboard-header) { align-items:start; }
+  .app .nutrilog-daily-overview { max-height:210px; }
+  .app .nutrilog-macro-overview { max-width:850px; margin:0 auto; }
+  .app .nutrilog-tracker-food-log { overflow:visible; }
+}
+/* Touch-first tablets retain bottom navigation in portrait and landscape.
+   Width alone is insufficient for Android WebView tablet detection. */
+@media (max-width:1100px), (hover:none) and (pointer:coarse) and (max-width:1500px) {
+  body { padding-bottom:calc(85px + env(safe-area-inset-bottom, 0px)); }
+  .app { display:block; min-height:100vh; }
+  .app > .header { position:static; width:auto; height:auto; min-height:0; overflow:visible; padding:12px 16px; border-right:0; border-bottom:1px solid var(--nl-line); }
+  .app > .header > p { display:none; }
+  .app > .main-content { min-height:calc(100vh - 60px); width:100%; }
+  .app > .header .tab-navigation:not(.tab-navigation-customizing) {
+    display:grid !important; grid-template-columns:repeat(5,minmax(0,1fr)); gap:2px;
+    position:fixed; z-index:100; left:0; right:0; bottom:0; width:100%;
+    padding:7px 8px calc(7px + env(safe-area-inset-bottom, 0px)); margin:0;
+    background:var(--nl-panel); border-top:1px solid var(--nl-line);
+    box-shadow:0 -8px 25px rgba(0,0,0,.26);
+  }
+  .app > .header .tab-navigation:not(.tab-navigation-customizing) > .tab-btn { display:none !important; }
+  .app > .header .tab-navigation:not(.tab-navigation-customizing) > .mobile-primary-tab,
+  .app > .header .tab-navigation:not(.tab-navigation-customizing) > .mobile-more-toggle {
+    display:flex !important; width:100%; min-width:0; flex-direction:column; justify-content:center;
+    gap:3px; padding:7px 2px; font-size:clamp(.62rem,1.5vw,.83rem); text-align:center;
+    border:0; box-shadow:none; background:transparent;
+  }
+  .app > .header .tab-navigation:not(.tab-navigation-customizing) > .mobile-more-toggle { grid-column:auto; }
+  .app > .header .tab-navigation:not(.tab-navigation-customizing) > .mobile-secondary-tabs {
+    display:none; position:absolute; top:auto; bottom:calc(100% + 5px); left:auto; right:8px;
+    width:min(360px,calc(100vw - 16px)); padding:9px; z-index:110;
+    grid-template-columns:1fr 1fr; gap:6px; border:1px solid var(--nl-line);
+    border-radius:12px; background:var(--nl-panel); box-shadow:0 -8px 30px rgba(0,0,0,.35);
+  }
+  .app > .header .tab-navigation:not(.tab-navigation-customizing) > .mobile-secondary-tabs[aria-hidden="false"] { display:grid; }
+  .app > .header .tab-navigation:not(.tab-navigation-customizing) .mobile-secondary-menu-tab { display:flex; align-items:center; justify-content:center; gap:5px; padding:10px 5px; min-width:0; font-size:.78rem; color:var(--nl-ink); background:var(--nl-panel-raised); border:1px solid var(--nl-line); }
+  .app > .main-content:has(> .tracker-dashboard-header) { display:flex; flex-direction:column; gap:12px; }
+  .app > .main-content:has(> .tracker-dashboard-header) > * { width:100%; }
+}
+@media (max-width:640px) {
+  .app > .header .tab-navigation:not(.tab-navigation-customizing) { grid-template-columns:repeat(5,minmax(0,1fr)); }
+  .app > .header .tab-navigation:not(.tab-navigation-customizing) > .mobile-more-toggle { grid-column:auto; }
+  .app > .header .tab-navigation:not(.tab-navigation-customizing) > .mobile-secondary-tabs { bottom:calc(100% + 5px); top:auto; grid-template-columns:1fr 1fr; }
+}
+
+/* UI-FINAL-003B — shared compact shell and page-wide density. */
+@media (min-width:1101px) and (hover:hover) {
+  .app > .header > .nutrilog-brand { justify-content:center; width:100%; margin:0 auto 7px; }
+  .app .nutrilog-brand-mark { width:94px; height:62px; object-position:center; }
+  .app > .header > p { text-align:center; font-size:.73rem; line-height:1.35; margin:0 0 12px; }
+  /* All secondary tabs and Arrange Tabs already appear in desktop sidebar. */
+  .app > .header .tab-navigation:not(.tab-navigation-customizing) > .mobile-more-toggle { display:none !important; }
+  .app > .header .tab-navigation:not(.tab-navigation-customizing) > .mobile-secondary-tabs { display:none !important; }
+  .app > .header > .nutrilog-global-sync { position:fixed; z-index:30; top:17px; right:24px; margin:0; }
+  .app > .main-content:has(> .tracker-dashboard-header) > .tracker-dashboard-header { justify-content:center; min-height:61px; text-align:center; }
+  .app > .main-content:has(> .tracker-dashboard-header) > .tracker-dashboard-header > div { text-align:center; }
+  .app > .main-content:has(> .tracker-dashboard-header) { grid-template-columns:minmax(0,1.06fr) minmax(0,.94fr) minmax(0,1fr); }
+  .app > .main-content:has(> .tracker-dashboard-header) > .nutrilog-daily-overview { grid-template-columns:minmax(145px,185px) minmax(0,1fr); }
+  .app > .main-content:has(> .tracker-dashboard-header) > .nutrilog-tracker-food-log { width:100%; }
+  .app .nutrilog-macro-overview { max-width:760px; }
+}
+@media (min-width:1000px) and (max-width:1299px) {
+  .app > .main-content:has(> .tracker-dashboard-header) { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+/* Keep the sync control in the shared shell for every tab, not just Tracker. */
+@media (max-width:1100px), (hover:none) and (pointer:coarse) and (max-width:1500px) {
+  .app > .header > .nutrilog-global-sync { position:absolute; top:12px; right:14px; margin:0; z-index:40; }
+  .app > .header { position:relative; }
+}
+@media (min-width:1101px) and (hover:hover) {
+  .app > .main-content:not(:has(> .tracker-dashboard-header)) { padding-top:22px; }
+  .app .content-grid, .app .health-grid, .app .activity-grid, .app .planner-grid { gap:16px; align-items:start; margin-top:14px; }
+  .app .content-grid > .section, .app .health-grid > .section, .app .activity-grid > .section, .app .planner-grid > .section, .app .meals-page > .section { align-self:start; height:auto; min-height:0; }
+  .app .section { padding:18px 20px; }
+  .app .section h2 { margin-bottom:12px; font-size:1.2rem; }
+  .app .form-group { margin-bottom:12px; }
+  .app .form-group input, .app .form-group select { min-height:38px; }
+  .app .planner-intro { margin:0 auto 12px; }
+  .app .activity-page, .app .health-page { gap:14px; }
+  .app .activity-stats { gap:12px; }
+  .app .activity-stats > div { padding:12px; }
+  .app .graphs-page .nutrition-graph-bars { min-height:155px; }
+  .app .graphs-page .graph-controls { padding:12px 16px; }
+  .app .meals-page { align-items:start; }
+}
+:root[data-mode="dark"] .app .main-content .section { background:rgba(18,32,49,.77); backdrop-filter:blur(12px); border-color:rgba(160,185,208,.19); }
+@media (max-width:1100px) {
+  .app .content-grid, .app .health-grid, .app .activity-grid, .app .planner-grid { align-items:start; }
+  .app .content-grid > .section, .app .health-grid > .section, .app .activity-grid > .section { min-height:0; height:auto; }
+}
+
+/* UI-FINAL-003C — persistent Tracker calendar, date navigation, global sync placement. */
+.app > .nutrilog-global-sync {
+  position:fixed !important; top:17px; right:24px; left:auto; bottom:auto;
+  z-index:1000; width:max-content; max-width:calc(100vw - 40px); margin:0 !important;
+  display:flex; justify-content:flex-end;
+}
+.app > .main-content > .tracker-dashboard-header { min-height:62px; }
+.app .nutrilog-tracker-date-navigation {
+  display:flex; align-items:center; justify-content:center; gap:13px; margin:0 auto;
+}
+.app .nutrilog-tracker-date-label { min-width:205px; text-align:center; }
+.app .nutrilog-tracker-day-arrow {
+  display:inline-flex; align-items:center; justify-content:center; width:34px; height:34px;
+  min-width:34px; min-height:34px; padding:0; font-size:1.4rem; line-height:1;
+  border-radius:10px; color:var(--nl-ink); background:var(--nl-glass);
+  border:1px solid var(--nl-line);
+}
+.app .nutrilog-tracker-day-arrow:disabled { opacity:.35; cursor:not-allowed; }
+.app .nutrilog-calorie-ring-inner { gap:2px; }
+.app .nutrilog-calorie-ring-inner > span,
+.app .nutrilog-calorie-ring-inner > .nutrilog-calorie-remaining { line-height:1.35; }
+@media (max-width:1100px), (hover:none) and (pointer:coarse) and (max-width:1500px) {
+  .app > .nutrilog-global-sync { top:10px; right:12px; }
+}
+@media (max-width:640px) {
+  .app .nutrilog-tracker-date-label { min-width:160px; }
+  .app .nutrilog-tracker-date-navigation { gap:8px; }
+  .app .nutrilog-tracker-day-arrow { width:40px; height:40px; min-width:40px; }
+}
+
+
+/* UI-FINAL-003D — consistent content-driven spacing across application pages.
+   Presentation-only; preserve forms, data flow, charts and synchronization logic. */
+.app .health-page, .app .activity-page { gap:14px; }
+.app .health-grid, .app .activity-grid { gap:14px; align-items:start; }
+.app .health-grid > .section, .app .activity-grid > .section { height:auto; min-height:0; align-self:start; }
+.app .health-page > .section, .app .health-grid > .section,
+.app .activity-grid > .section { padding:18px 20px; }
+/* Headings should never touch the first label or advisory content. */
+.app .health-page .section > h3, .app .activity-page .section > h3 {
+  display:flex; align-items:center; gap:9px; line-height:1.35;
+  margin:0 0 16px; font-size:1.07rem;
+}
+.app .health-page .section > h3 svg, .app .activity-page .section > h3 svg { flex-shrink:0; }
+.app .health-page .section > h3 + p { margin:0 0 12px; line-height:1.45; }
+.app .health-page .section > .info-box { margin-top:14px; padding:12px 14px; line-height:1.45; }
+.app .health-page .form-row, .app .activity-page .form-row { gap:12px; }
+.app .health-page .form-group, .app .activity-page .form-group { margin-bottom:13px; }
+.app .health-page .form-group label, .app .activity-page .form-group label {
+  display:flex; flex-direction:column; gap:6px; line-height:1.3;
+}
+.app .health-page .form-group input, .app .health-page .form-group select,
+.app .activity-page .form-group input, .app .activity-page .form-group select {
+  width:100%; min-height:40px;
+}
+.app .health-page .weight-history { margin-top:12px; }
+.app .health-page .weight-history > p { margin:0; }
+.app .activity-stats { gap:12px; }
+.app .activity-stats > div { padding:12px 14px; }
+.app .activity-page .info-box { line-height:1.45; }
+/* Keep empty lists content-sized, rather than matching an adjacent form's height. */
+.app .content-grid, .app .meals-page, .app .planner-grid { align-items:start; }
+.app .content-grid > .section, .app .meals-page > .section,
+.app .planner-grid > .section { align-self:start; height:auto; min-height:0; }
+.app .meals-page .section > h2, .app .content-grid .section > h2 { margin:0 0 14px; line-height:1.3; }
+.app .section .empty-state { max-width:100%; }
+/* Tracker: maintain a tight but readable ring layout and calendar. */
+.app .nutrilog-macro-overview { gap:10px; }
+.app .nutrilog-history-calendar-legend { line-height:1.35; gap:8px; }
+.app .nutrilog-history-weekday { font-size:.72rem; }
+.app .nutrilog-tracker-date-navigation { gap:14px; }
+.app .nutrilog-tracker-food-log .empty-state { padding:18px 10px; }
+/* Preserve full touch targets on mobile and tablet. */
+@media (max-width:800px) {
+  .app .health-page .section > h3, .app .activity-page .section > h3 { margin-bottom:14px; }
+  .app .health-page > .section, .app .health-grid > .section,
+  .app .activity-grid > .section { padding:15px; }
+  .app .health-grid, .app .activity-grid { grid-template-columns:minmax(0,1fr); }
+  .app .nutrilog-tracker-date-navigation { gap:8px; }
+  .app .nutrilog-tracker-date-label { min-width:0; }
+}
+
+
+/* UI-FINAL-003E — Goals form rhythm and compact arrangement mode. */
+.app .health-page .health-grid > .section > h3,
+.app .health-page > .section > h3 {
+  margin: 0 0 16px;
+  line-height: 1.4;
+}
+.app .health-page .form-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  margin: 0 0 16px;
+}
+.app .health-page .form-row > .form-group {
+  flex: 1 1 0;
+  min-width: 0;
+  margin: 0;
+}
+.app .health-page .form-group {
+  min-width: 0;
+  margin-bottom: 16px;
+}
+.app .health-page .form-group > label {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  line-height: 1.35;
+  margin: 0;
+}
+.app .health-page .form-group input,
+.app .health-page .form-group select {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 42px;
+  margin: 0;
+}
+.app .health-page .health-grid > .section > .btn,
+.app .health-page > .section > .btn { margin-top: 2px; }
+.app .health-page .weight-action { align-self: flex-end; }
+.app .tab-customizer-hint {
+  display: block;
+  max-width: 100%;
+  padding: 8px 10px;
+  margin: 8px 0 0;
+  font-size: .75rem;
+  line-height: 1.4;
+  text-align: left;
+}
+@media (max-width: 520px) {
+  .app .health-page .form-row { flex-direction: column; gap: 12px; }
+  .app .health-page .form-row > .form-group { width: 100%; }
+}
+
+
+/* UI-FINAL-003F — fix shared spacing without changing app state/handlers. */
+.app .nutrilog-quick-add-form > .nutrilog-quick-search { display:flex; flex-direction:column; align-items:stretch; gap:6px; min-width:0; }
+.app .nutrilog-quick-search > label { display:block; margin:0; line-height:1.35; }
+.app .nutrilog-quick-search > input { display:block; width:100%; min-width:0; box-sizing:border-box; margin:0; }
+.app .nutrilog-quick-add-form > .nutrilog-quick-field { display:flex; flex-direction:column; gap:6px; }
+.app .nutrilog-meal-library-controls { margin:12px 0 10px; align-items:center; gap:10px; }
+.app .nutrilog-meal-search { min-height:42px; box-sizing:border-box; }
+.app .nutrilog-meal-search input { margin:0; padding:0; min-height:38px; border:0; box-shadow:none; background:transparent; }
+.app .nutrilog-meal-result-count { margin:6px 0 14px; clear:both; }
+.app .nutrilog-planner-schedule { margin-bottom:0; }
+.app .nutrilog-planner-schedule + .section { margin-top:12px; }
+.app .nutrilog-planner-schedule-form { margin-bottom:0; }
+/* A fixed badge must not sit over page content: reserve top clearance globally. */
+@media (min-width:1101px) and (hover:hover) {
+  .app > .main-content:not(:has(> .tracker-dashboard-header)) { padding-top:56px; }
+  .app > .nutrilog-global-sync { top:14px; right:24px; }
+}
+/* Restore a genuine bottom bar at phone and tablet widths; neutralize old top-nav rules. */
+@media (max-width:1100px), (hover:none) and (pointer:coarse) and (max-width:1500px) {
+  html, body, #root { overflow-x:clip; }
+  body { padding-bottom:calc(78px + env(safe-area-inset-bottom, 0px)); }
+  .app > .header { position:static !important; height:auto !important; min-height:0 !important; overflow:visible !important; transform:none !important; padding:8px 12px; }
+  .app > .header > .nutrilog-brand { margin:0; }
+  .app > .header .nutrilog-brand-mark { width:65px; height:42px; object-fit:contain; }
+  .app > .header .tab-navigation:not(.tab-navigation-customizing) {
+    position:fixed !important; top:auto !important; bottom:0 !important; left:0 !important; right:0 !important;
+    display:grid !important; grid-template-columns:repeat(5,minmax(0,1fr)) !important;
+    width:100vw !important; height:auto !important; max-height:none !important;
+    margin:0 !important; padding:6px 7px calc(6px + env(safe-area-inset-bottom, 0px)) !important;
+    box-sizing:border-box; overflow:visible !important; z-index:2000 !important;
+    background:var(--nl-panel) !important; border-top:1px solid var(--nl-line) !important;
+    box-shadow:0 -8px 25px rgba(0,0,0,.32) !important;
+  }
+  .app > .header .tab-navigation:not(.tab-navigation-customizing) > .tab-btn { display:none !important; }
+  .app > .header .tab-navigation:not(.tab-navigation-customizing) > .tab-btn.mobile-primary-tab,
+  .app > .header .tab-navigation:not(.tab-navigation-customizing) > .tab-btn.mobile-more-toggle {
+    display:flex !important; flex-direction:column !important; align-items:center !important; justify-content:center !important;
+    grid-column:auto !important; width:100% !important; min-width:0 !important; min-height:51px !important;
+    gap:3px !important; padding:6px 2px !important; margin:0 !important; border:0 !important;
+    font-size:clamp(10px,1.6vw,13px) !important; line-height:1.2; white-space:normal !important;
+    overflow:visible !important; text-align:center !important;
+  }
+  .app > .header .tab-navigation:not(.tab-navigation-customizing) > .mobile-secondary-tabs {
+    position:absolute !important; top:auto !important; bottom:calc(100% + 7px) !important;
+    left:auto !important; right:8px !important; width:min(340px,calc(100vw - 16px)) !important;
+    max-height:min(65vh,440px); overflow-y:auto !important; z-index:2001 !important;
+    grid-template-columns:repeat(2,minmax(0,1fr)) !important;
+  }
+  .app > .header .tab-navigation:not(.tab-navigation-customizing) > .mobile-secondary-tabs[aria-hidden="true"] { display:none !important; }
+  .app > .header .tab-navigation:not(.tab-navigation-customizing) > .mobile-secondary-tabs[aria-hidden="false"] { display:grid !important; }
+  .app > .main-content { padding-bottom:calc(100px + env(safe-area-inset-bottom,0px)); }
+  .app > .nutrilog-global-sync { top:8px !important; right:10px !important; z-index:1500; }
+}
+@media (max-width:640px) {
+  .app .nutrilog-daily-overview { padding:12px 10px; gap:12px; }
+  .app .nutrilog-quick-add, .app .nutrilog-history-calendar, .app .nutrilog-tracker-food-log { padding:12px; }
+  .app .nutrilog-meal-library-controls { flex-direction:column; align-items:stretch; }
+  .app .nutrilog-meal-sort { justify-content:flex-end; }
+}
+
+/* UI-FINAL-003G: bottom navigation must be viewport-fixed, not fixed to the
+   translucent header. backdrop-filter on an ancestor establishes a containing
+   block for position:fixed descendants on Chromium / Android WebView. */
+@media (max-width:1100px), (hover:none) and (pointer:coarse) and (max-width:1500px) {
+  .app > .header {
+    -webkit-backdrop-filter:none !important;
+    backdrop-filter:none !important;
+    filter:none !important;
+    perspective:none !important;
+    contain:none !important;
+    will-change:auto !important;
+  }
+  .app > .header .tab-navigation:not(.tab-navigation-customizing) {
+    position:fixed !important;
+    inset:auto 0 0 0 !important;
+    transform:none !important;
+    max-width:none !important;
+    border-radius:0 !important;
+  }
+  .app > .main-content { padding-bottom:calc(96px + env(safe-area-inset-bottom,0px)) !important; }
+  .app > .header .tab-navigation:not(.tab-navigation-customizing) > .mobile-more-toggle {
+    position:relative;
+  }
+}
+/* Keep the approved desktop sidebar unchanged. */
+
+/* UI-FINAL-003H: the approved mockup uses a full More screen, not a popup.
+   The five-button bar remains the viewport-fixed shell from 003G. */
+@media (max-width:1100px), (hover:none) and (pointer:coarse) and (max-width:1500px) {
+  .app > .header .tab-navigation:not(.tab-navigation-customizing) > .mobile-secondary-tabs,
+  .app > .header .tab-navigation:not(.tab-navigation-customizing) > .mobile-secondary-tabs[aria-hidden="false"] {
+    display:none !important;
+  }
+  .app > .main-content.nutrilog-mobile-more-active > :not(.nutrilog-mobile-more-page) {
+    display:none !important;
+  }
+  .nutrilog-mobile-more-page {
+    display:block; width:min(100%,560px); margin:0 auto;
+    padding:18px 10px 20px; box-sizing:border-box; color:var(--nl-ink);
+  }
+  .nutrilog-mobile-more-page h2 { margin:0 0 18px; font-size:1.45rem; font-weight:750; }
+  .nutrilog-mobile-more-links { display:grid; gap:9px; }
+  .nutrilog-mobile-more-link {
+    display:flex; align-items:center; gap:13px; width:100%; min-height:52px;
+    padding:12px 14px; border:1px solid var(--nl-line); border-radius:12px;
+    background:var(--nl-panel); color:var(--nl-ink); text-align:left;
+    font:inherit; font-weight:600; cursor:pointer;
+  }
+  .nutrilog-mobile-more-link > span:nth-child(2) { flex:1; }
+  .nutrilog-mobile-more-chevron { font-size:24px; opacity:.65; line-height:1; }
+  .nutrilog-mobile-more-link:focus-visible { outline:2px solid var(--accent,#f97316); outline-offset:2px; }
+  .app > .header .tab-navigation:not(.tab-navigation-customizing) > .mobile-more-toggle.active {
+    color:var(--accent,#f97316) !important; background:rgba(249,115,22,.14) !important; border-radius:9px;
+  }
+}
+@media (min-width:1501px) { .nutrilog-mobile-more-page { display:none !important; } }
+@media (min-width:1101px) and (hover:hover) and (pointer:fine) {
+  .nutrilog-mobile-more-page { display:none !important; }
+}
+
+/* UI-FINAL-003I — compact dedicated More screen and combined Goals view. */
+@media (max-width:1100px), (hover:none) and (pointer:coarse) and (max-width:1500px) {
+  .nutrilog-mobile-more-page { padding:10px 10px 18px; }
+  .nutrilog-mobile-more-page h2 { margin:0 0 10px; font-size:1.3rem; }
+  .nutrilog-mobile-more-links { gap:6px; }
+  .nutrilog-mobile-more-link { min-height:44px; padding:8px 12px; gap:11px; border-radius:10px; }
+  .nutrilog-mobile-more-link > svg { width:18px; height:18px; flex-shrink:0; }
+  .nutrilog-mobile-more-chevron { font-size:20px; }
+}
+.nutrilog-goals-combined > .planner-intro { margin-bottom:14px; }
+.nutrilog-goals-combined > .planner-grid { margin-bottom:20px; }
+
+/* UI-FINAL-003J — compact mobile meal search, no oversized search wrapper. */
+@media (max-width:1100px), (hover:none) and (pointer:coarse) and (max-width:1500px) {
+  .app .nutrilog-meal-library-controls {
+    display:flex; flex-direction:column; align-items:stretch; gap:8px;
+    margin:10px 0 6px;
+  }
+  .app .nutrilog-meal-search {
+    display:flex; flex:0 0 auto; width:100%; min-width:0; max-width:100%;
+    min-height:38px; height:38px; padding:0 10px; gap:7px;
+    align-items:center; border-radius:9px; box-sizing:border-box;
+    background:var(--nl-field,rgba(38,51,69,.86));
+  }
+  .app .nutrilog-meal-search > svg { flex:0 0 16px; width:16px; height:16px; }
+  .app .nutrilog-meal-search input {
+    display:block; flex:1 1 auto; width:100%; min-width:0;
+    height:36px; min-height:36px; max-height:36px;
+    padding:0 !important; margin:0 !important; border:0 !important;
+    font-size:13px; line-height:normal; box-shadow:none !important;
+    background:transparent !important;
+  }
+  .app .nutrilog-meal-search input::placeholder { white-space:nowrap; opacity:.8; }
+  .app .nutrilog-meal-sort { align-self:flex-end; justify-content:flex-end; }
+  .app .nutrilog-meal-sort select { min-height:36px; height:36px; }
+  .app .nutrilog-meal-result-count { margin:4px 0 10px; }
+  .app .nutrilog-mobile-more-link { touch-action:manipulation; }
+}
+
+
+/* UI-FINAL-003K — Goals were relocated out of .planner-container in 003I.
+   Apply the dark theme to the new location, including all non-primary goal tiles
+   and the calorie breakdown. Do not alter light-mode tiles or chosen accents. */
+:root[data-mode="dark"] .app .nutrilog-goals-combined .goals-overview .goal-display-item:not(.primary) {
+  background: rgba(32, 48, 67, .94) !important;
+  border: 1px solid rgba(150, 178, 205, .26) !important;
+  color: #f1f5f9 !important;
+}
+:root[data-mode="dark"] .app .nutrilog-goals-combined .goals-overview .goal-display-item:not(.primary) .goal-icon {
+  background: rgba(255, 255, 255, .08) !important;
+}
+:root[data-mode="dark"] .app .nutrilog-goals-combined .goals-overview .goal-display-item:not(.primary) .goal-label,
+:root[data-mode="dark"] .app .nutrilog-goals-combined .goals-overview .goal-display-item:not(.primary) .goal-value {
+  color: #f8fafc !important;
+  opacity: 1 !important;
+}
+:root[data-mode="dark"] .app .nutrilog-goals-combined .goals-overview .macro-breakdown {
+  background: rgba(32, 48, 67, .94) !important;
+  border: 1px solid rgba(150, 178, 205, .26) !important;
+  color: #f1f5f9 !important;
+  box-shadow: none;
+}
+:root[data-mode="dark"] .app .nutrilog-goals-combined .goals-overview .macro-breakdown h4,
+:root[data-mode="dark"] .app .nutrilog-goals-combined .goals-overview .breakdown-label {
+  color: #f1f5f9 !important;
+  opacity: 1 !important;
+}
+:root[data-mode="dark"] .app .nutrilog-goals-combined .goals-overview .breakdown-bar {
+  background: rgba(5, 15, 27, .88) !important;
+}
+
+/* UI-FINAL-003M — Saved Foods & Meals cards should grow with content, not
+   fill a tall scrolling region or stretch grid rows to the panel height.
+   Scope this to library cards; no logging handlers or saved data are changed. */
+.app .food-library-section .food-list,
+.app .meals-page > .section .food-list {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  align-items: stretch;
+  align-content: start;
+  gap: 10px;
+  height: auto !important;
+  min-height: 0 !important;
+  max-height: none !important;
+  overflow: visible;
+  scrollbar-gutter: auto;
+}
+.app .food-library-section .food-list > .food-item,
+.app .meals-page > .section .food-list > .food-item {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  flex: 0 0 auto;
+  align-self: stretch;
+  height: auto !important;
+  min-height: 0 !important;
+  margin-bottom: 0;
+  padding: 13px 14px;
+  gap: 9px;
+}
+.app .food-library-section .food-list > .food-item > .food-info,
+.app .meals-page .food-list > .food-item > .food-info {
+  flex: 0 1 auto;
+  width: 100%;
+  min-width: 0;
+  text-align: left;
+}
+.app .food-library-section .food-list > .food-item > .food-actions,
+.app .meals-page .food-list > .food-item > .food-actions {
+  display: flex;
+  flex: 0 0 auto;
+  flex-flow: row wrap;
+  align-items: center;
+  justify-content: flex-start;
+  align-self: stretch;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  gap: 7px;
+}
+.app .food-library-section .food-list > .food-item > .food-info h3,
+.app .meals-page .food-list > .food-item > .food-info h3 { margin: 0 0 5px; }
+.app .food-library-section .food-list > .food-item .food-details,
+.app .meals-page .food-list > .food-item .food-details { display: flex; flex-wrap: wrap; gap: 5px 9px; }
+@media (max-width: 640px) {
+  .app .food-library-section .food-list > .food-item,
+  .app .meals-page .food-list > .food-item { padding: 11px 12px; gap: 8px; }
+}
+
+/* UI-FINAL-003N — approved sunrise light theme and scroll-with-header mobile sync.
+   Presentation only: preserve accent palettes, data, logging, and sync behavior. */
+:root[data-mode="light"], :root:not([data-mode]) {
+  --nl-glass: rgba(255, 255, 255, .77);
+  --nl-glass-raised: rgba(252, 253, 255, .90);
+  --nl-panel: rgba(255, 255, 255, .88);
+  --nl-panel-raised: rgba(249, 251, 254, .94);
+  --nl-line: rgba(89, 114, 137, .28);
+  --nl-ink: #1a3045;
+  --nl-muted: #4e6377;
+}
+:root[data-mode="light"] .app > .main-content,
+:root:not([data-mode]) .app > .main-content {
+  background-image:
+    linear-gradient(105deg, rgba(244, 248, 253, .41), rgba(255, 252, 244, .30)),
+    url('./assets/nutrilog-mountain-light-background.png');
+  background-position: center center;
+  background-size: cover;
+  background-repeat: no-repeat;
+  background-attachment: fixed;
+}
+:root[data-mode="light"] .app > .header,
+:root:not([data-mode]) .app > .header {
+  background: rgba(245, 249, 253, .87);
+  border-color: rgba(89, 114, 137, .24);
+}
+:root[data-mode="light"] .app .section,
+:root[data-mode="light"] .app .nutrilog-quick-add,
+:root[data-mode="light"] .app .nutrilog-history-calendar,
+:root[data-mode="light"] .app .nutrilog-tracker-food-log,
+:root[data-mode="light"] .app .nutrilog-daily-overview,
+:root:not([data-mode]) .app .section,
+:root:not([data-mode]) .app .nutrilog-quick-add,
+:root:not([data-mode]) .app .nutrilog-history-calendar,
+:root:not([data-mode]) .app .nutrilog-tracker-food-log,
+:root:not([data-mode]) .app .nutrilog-daily-overview {
+  background: rgba(255, 255, 255, .79);
+  border-color: rgba(87, 112, 138, .27);
+  -webkit-backdrop-filter: blur(13px);
+  backdrop-filter: blur(13px);
+  box-shadow: 0 10px 28px rgba(40, 61, 86, .12);
+}
+/* The badge lives as a direct app child. On touch layouts position it within
+   the scrollable document instead of pinning it to the viewport. */
+@media (max-width:1100px), (hover:none) and (pointer:coarse) and (max-width:1500px) {
+  .app { position: relative; }
+  .app > .nutrilog-global-sync {
+    position: absolute !important;
+    top: 9px !important;
+    right: 10px !important;
+    bottom: auto !important;
+    left: auto !important;
+    z-index: 100 !important;
+  }
+  :root[data-mode="light"] .app > .main-content,
+  :root:not([data-mode]) .app > .main-content { background-attachment: scroll; }
+}
+
+/* DEV-UI-INTEGRATION-001: desktop sidebar containment */
+@media (min-width: 1101px) and (hover: hover) {
+  .app { grid-template-columns: 218px minmax(0, 1fr); }
+  .app > .header {
+    min-width: 0;
+    width: 100%;
+    box-sizing: border-box;
+    overflow-x: hidden;
+    padding-inline: 14px;
+  }
+  .app > .header .nutrilog-brand {
+    width: 100%;
+    min-width: 0;
+    margin-inline: 0;
+    display: flex;
+    align-items: center;
+  }
+  .app > .header .nutrilog-brand > div {
+    min-width: 0;
+    flex: 1;
+  }
+  .app > .header .nutrilog-brand h1,
+  .app > .header .nutrilog-brand p {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+  .app > .header .tab-navigation {
+    width: 100%;
+    min-width: 0;
+  }
+  .app > .header .tab-navigation > .tab-btn {
+    box-sizing: border-box;
+    max-width: 100%;
+  }
+}
+
+/* DEV-UI-INTEGRATION-001: compact desktop sidebar branding */
+@media (min-width:1101px) and (hover:hover) {
+  .app > .header .nutrilog-brand {
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    justify-content:center;
+    gap:8px;
+    width:100%;
+    max-width:100%;
+    margin:0 0 16px;
+    text-align:center;
+    overflow:hidden;
+  }
+  .app > .header .nutrilog-brand-mark {
+    width:64px;
+    height:64px;
+    max-width:100%;
+    object-fit:contain;
+    flex-shrink:0;
+  }
+  .app > .header .nutrilog-brand > div {
+    width:100%;
+    min-width:0;
+    text-align:center;
+  }
+  .app > .header .nutrilog-brand h1 {
+    font-size:1.4rem;
+    line-height:1.2;
+    margin:0;
+    white-space:normal;
+    overflow-wrap:normal;
+  }
+  .app > .header .nutrilog-brand p {
+    font-size:.69rem;
+    line-height:1.4;
+    margin:5px 0 0;
+    white-space:normal;
+    overflow-wrap:break-word;
+  }
+}
+
+/* UI-FINAL-003N: Global sync badge scrolls away on desktop too. */
+@media (min-width: 1101px) and (hover: hover) {
+  .app {
+    position: relative;
+  }
+
+  .app > .nutrilog-global-sync {
+    position: absolute !important;
+    top: 14px !important;
+    right: 24px !important;
+  }
+
+  .app > .main-content:not(:has(> .tracker-dashboard-header)) {
+    padding-top: 22px;
+  }
+}
+
+/* DEV-UI: Keep desktop Tracker nutrition columns accessible. */
+@media (min-width: 701px) {
+  .app .nutrilog-tracker-food-log .date-entries {
+    max-width: 100%;
+    min-width: 0;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+  }
+
+  .app .nutrilog-tracker-food-log .entries-table {
+    width: 100%;
+    min-width: 850px;
+  }
+}
+
+/* DEV-UI: Full-width desktop Tracker Food Log. */
+@media (min-width: 1000px) {
+  .app > .main-content:has(> .tracker-dashboard-header) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-areas:
+      "head head"
+      "rings rings"
+      "quick calendar"
+      "foodlog foodlog";
+  }
+
+  .app > .main-content > .nutrilog-tracker-food-log {
+    grid-area: foodlog;
+    min-width: 0;
+    width: 100%;
+  }
+
+  .app .nutrilog-tracker-food-log .entries-table {
+    min-width: 0;
+  }
+}
+
+
+/* NUTRILOG DESKTOP STICKY SIDEBAR FIX */
+@media (min-width: 1000px) {
+  .app {
+    overflow: visible !important;
+  }
+
+  .app > .header {
+    position: sticky;
+    top: 0;
+    height: 100vh;
+    overflow-y: auto;
+  }
+}
+
+
+/* DEV-UI-LIGHT-CONTRAST-001 */
+/* Light-theme branding and Food Log contrast. */
+:root[data-mode="light"] .app > .header .nutrilog-brand h1,
+:root:not([data-mode]) .app > .header .nutrilog-brand h1 {
+  color: var(--nl-ink);
+}
+
+:root[data-mode="light"] .app > .header .nutrilog-brand p,
+:root:not([data-mode]) .app > .header .nutrilog-brand p {
+  color: var(--nl-muted);
+  opacity: 1;
+}
+
+:root[data-mode="light"] .date-entries .entries-table tbody tr:not(:has(> td[colspan])),
+:root:not([data-mode]) .date-entries .entries-table tbody tr:not(:has(> td[colspan])) {
+  background: #edf3f8;
+  border-color: #cbd8e3;
+}
+
+@media (min-width: 701px) {
+  :root[data-mode="light"] .date-entries .entries-table tbody tr:not(:has(> td[colspan])) > td,
+  :root:not([data-mode]) .date-entries .entries-table tbody tr:not(:has(> td[colspan])) > td {
+    background: #edf3f8;
+    border-top: 1px solid #d5e0e9;
+    border-bottom: 1px solid #d5e0e9;
+  }
+}

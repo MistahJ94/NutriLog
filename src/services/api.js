@@ -253,7 +253,10 @@ export const api = {
   },
   preferences: {
     get: () => offlineEnabled() ? offlineApi.preferences.get() : request('/preferences'),
-    save: preferences => offlineEnabled() ? offlineApi.preferences.save(preferences) : json('PUT', '/preferences', preferences),
+    save: preferences => offlineEnabled() ? offlineApi.preferences.save(preferences) : json('PUT', '/preferences', { ...preferences, layoutOnly: true }),
+    updateAppearance: appearance => offlineEnabled()
+      ? Promise.reject(new Error('Appearance sync is unavailable offline'))
+      : json('PATCH', '/preferences/appearance', appearance),
     mergePlannedMeals: (plannedMeals, deletedIds = []) => offlineEnabled() ? Promise.reject(new Error('Account sync is unavailable offline')) : json('POST', '/planned-meals/merge', { plannedMeals, deletedIds }),
   },
   healthProfile: {
@@ -291,9 +294,9 @@ export const api = {
   },
   logs: {
     list: () => offlineEnabled() ? offlineApi.logs.list() : request('/log-entries'),
-    create: entry => offlineEnabled() ? offlineApi.logs.create(entry) : json('POST', '/log-entries', { entry_type: entry.type, name: entry.name, calories: entry.calories, protein: entry.protein, carbs: entry.carbs, fat: entry.fat, fiber: entry.fiber || 0, foods: entry.foods || [], quantity: entry.quantity || 1, consumed_at: entry.timestamp }),
-    update: (id, entry) => offlineEnabled() ? offlineApi.logs.update(id, entry) : json('PUT', '/log-entries/' + id, { entry_type: entry.type, name: entry.name, calories: entry.calories, protein: entry.protein, carbs: entry.carbs, fat: entry.fat, fiber: entry.fiber || 0, foods: entry.foods || [], quantity: entry.quantity || 1, consumed_at: entry.timestamp }),
-    remove: id => offlineEnabled() ? offlineApi.logs.remove(id) : request('/log-entries/' + id, { method: 'DELETE' }),
+    create: (entry, options = {}) => offlineEnabled() ? offlineApi.logs.create(entry) : syncJson('POST', '/log-entries', { entry_type: entry.type || entry.entry_type, name: entry.name, calories: entry.calories, protein: entry.protein, carbs: entry.carbs, fat: entry.fat, fiber: entry.fiber || 0, foods: entry.foods || [], quantity: entry.quantity || 1, consumed_at: entry.timestamp || entry.consumed_at }, options),
+    update: (id, entry, options = {}) => offlineEnabled() ? offlineApi.logs.update(id, entry) : syncJson('PUT', '/log-entries/' + id, { entry_type: entry.type || entry.entry_type, name: entry.name, calories: entry.calories, protein: entry.protein, carbs: entry.carbs, fat: entry.fat, fiber: entry.fiber || 0, foods: entry.foods || [], quantity: entry.quantity || 1, consumed_at: entry.timestamp || entry.consumed_at }, options),
+    remove: (id, options = {}) => offlineEnabled() ? offlineApi.logs.remove(id) : syncDelete('/log-entries/' + id, options),
   },
 }
 
@@ -301,6 +304,15 @@ export const api = {
 export const normalizeServerData = ({ goals, foods, meals, logs }) => ({
   macroGoals: goals ? { calories: Number(goals.calories), protein: Number(goals.protein), carbs: Number(goals.carbs), fat: Number(goals.fat), fiber: Number(goals.fiber) } : null,
   savedFoods: (foods || []).map(food => ({ id: food.id, name: food.name, calories: Number(food.calories), protein: Number(food.protein), carbs: Number(food.carbs), fat: Number(food.fat), fiber: Number(food.fiber), servingSize: food.serving_size, servingAmount: Number(food.serving_amount || 1), servingUnit: food.serving_unit || 'serving', source: food.source, updatedAt: food.updated_at })),
-  savedMeals: (meals || []).map(meal => ({ id: meal.id, name: meal.name, calories: Number(meal.calories), protein: Number(meal.protein), carbs: Number(meal.carbs), fat: Number(meal.fat), fiber: Number(meal.fiber), foods: Array.isArray(meal.foods) ? meal.foods : [], updatedAt: meal.updated_at })),
-  logEntries: (logs || []).map(entry => ({ id: entry.id, type: entry.entry_type, name: entry.name, calories: Number(entry.calories), protein: Number(entry.protein), carbs: Number(entry.carbs), fat: Number(entry.fat), fiber: Number(entry.fiber), quantity: Number(entry.quantity || 1), foods: Array.isArray(entry.foods) ? entry.foods : [], timestamp: entry.consumed_at })),
+  savedMeals: (meals || []).map(meal => ({ id: meal.id, name: meal.name, calories: Number(meal.calories), protein: Number(meal.protein), carbs: Number(meal.carbs), fat: Number(meal.fat), fiber: Number(meal.fiber), foods: (() => {
+    if (Array.isArray(meal.foods)) return meal.foods
+    if (typeof meal.foods !== 'string') return []
+    try {
+      const parsed = JSON.parse(meal.foods)
+      return Array.isArray(parsed) ? parsed : []
+    } catch {
+      return []
+    }
+  })(), updatedAt: meal.updated_at })),
+  logEntries: (logs || []).map(entry => ({ id: entry.id, type: entry.entry_type || entry.type, name: entry.name, calories: Number(entry.calories), protein: Number(entry.protein), carbs: Number(entry.carbs), fat: Number(entry.fat), fiber: Number(entry.fiber), quantity: Number(entry.quantity || 1), foods: Array.isArray(entry.foods) ? entry.foods : [], timestamp: entry.consumed_at || entry.timestamp, updatedAt: entry.updated_at || entry.updatedAt })),
 })

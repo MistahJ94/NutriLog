@@ -1,3 +1,5 @@
+BEGIN;
+
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 
 CREATE TABLE IF NOT EXISTS users (id UUID PRIMARY KEY DEFAULT gen_random_uuid(), email TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'user', is_active BOOLEAN NOT NULL DEFAULT TRUE, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
@@ -13,6 +15,7 @@ CREATE TABLE IF NOT EXISTS meals (id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
 CREATE INDEX IF NOT EXISTS meals_user_id_idx ON meals(user_id);
 CREATE TABLE IF NOT EXISTS log_entries (id UUID PRIMARY KEY DEFAULT gen_random_uuid(), user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE, entry_type TEXT NOT NULL CHECK (entry_type IN ('food','meal')), name TEXT NOT NULL, calories NUMERIC(10,2) NOT NULL DEFAULT 0, protein NUMERIC(10,2) NOT NULL DEFAULT 0, carbs NUMERIC(10,2) NOT NULL DEFAULT 0, fat NUMERIC(10,2) NOT NULL DEFAULT 0, fiber NUMERIC(10,2) NOT NULL DEFAULT 0, foods JSONB, quantity NUMERIC(10,2) NOT NULL DEFAULT 1, consumed_at TIMESTAMPTZ NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
 ALTER TABLE log_entries ADD COLUMN IF NOT EXISTS quantity NUMERIC(10,2) NOT NULL DEFAULT 1;
+ALTER TABLE log_entries ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
 CREATE INDEX IF NOT EXISTS log_entries_user_date_idx ON log_entries(user_id, consumed_at DESC);
 
 CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires_at TIMESTAMPTZ NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
@@ -108,7 +111,7 @@ CREATE TABLE IF NOT EXISTS progress_sharing (
 CREATE TABLE IF NOT EXISTS sync_operation_receipts (
   user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   operation_id UUID NOT NULL,
-  resource TEXT NOT NULL CHECK (resource IN ('foods', 'meals')),
+  resource TEXT NOT NULL CHECK (resource IN ('foods', 'meals', 'log-entries')),
   method TEXT NOT NULL CHECK (method IN ('POST', 'PUT', 'DELETE')),
   request_hash TEXT NOT NULL,
   result_id UUID,
@@ -118,3 +121,12 @@ CREATE TABLE IF NOT EXISTS sync_operation_receipts (
 );
 CREATE INDEX IF NOT EXISTS sync_operation_receipts_completed_idx
   ON sync_operation_receipts(completed_at);
+
+-- Reconcile receipt constraints for existing installations.
+ALTER TABLE sync_operation_receipts
+  DROP CONSTRAINT IF EXISTS sync_operation_receipts_resource_check;
+ALTER TABLE sync_operation_receipts
+  ADD CONSTRAINT sync_operation_receipts_resource_check
+  CHECK (resource IN ('foods', 'meals', 'log-entries'));
+
+COMMIT;

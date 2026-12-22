@@ -1789,7 +1789,7 @@ div[style*="max-height: 220px"] label:hover { background: var(--nl-input-bg); }
 
 .nutrilog-planner-sync-status.is-conflict { color:#dc2626; background:rgba(239,68,68,.09); }
 
-.app > .nutrilog-planner-sync-status { position: sticky; top: 0; z-index: 110; margin: 0; padding: 10px 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; border-radius: 0 0 10px 10px; }
+.app > .nutrilog-planner-sync-status { position: static; top: auto; z-index: auto; margin: 0; padding: 10px 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; border-radius: 0 0 10px 10px; }
 .app > .nutrilog-planner-sync-status .nutrilog-planner-sync-description { flex: 1; min-width: 160px; }
 
 
@@ -1971,3 +1971,60 @@ div[style*="max-height: 220px"] label:hover { background: var(--nl-input-bg); }
   line-height: 1.4;
 }
 /* Keep the original theme-defined text weight and colors. */
+
+/* UI-FINAL-003N: Center Planner calendar controls on mobile. */
+@media (max-width: 760px) {
+  .app .nutrilog-planner-toolbar {
+    justify-content: center;
+  }
+
+  .app .nutrilog-planner-view-switch,
+  .app .nutrilog-planner-date-nav {
+    justify-content: center;
+  }
+
+  .app .nutrilog-planner-caption {
+    text-align: center;
+  }
+
+  .app .nutrilog-planner-day-grid {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+
+  .app .nutrilog-planner-day {
+    width: calc((100% - 8px) / 2);
+    flex: 0 0 auto;
+  }
+}
+
+/* UI-FINAL-003N: Compact Foods library filters. */
+.food-library-section .food-library-filter {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+}
+.food-library-section .food-library-filter .btn {
+  flex: 1 1 0;
+  min-width: 0;
+  white-space: nowrap;
+}
+.food-library-section .food-library-filter .btn.is-active {
+  border-color: var(--accent);
+}
+@media (max-width: 640px) {
+  .food-library-section .food-library-filter {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* UI-FINAL-003N: Mobile sync status scrolls with page, not sticky. */
+@media (max-width: 760px) {
+  .app > .nutrilog-planner-sync-status {
+    position: static;
+    top: auto;
+    z-index: auto;
+  }
+}

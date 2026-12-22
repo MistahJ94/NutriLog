@@ -2,7 +2,7 @@
 // The app must persist edits before invoking replay. Do not bypass version checks.
 const PREFIX = 'nutrilog-pending-operations-v1-' 
 const replayingAccounts = new Set()
-const allowedResources = new Set(['foods', 'meals'])
+const allowedResources = new Set(['foods', 'meals', 'log-entries'])
 const allowedMethods = new Set(['POST', 'PUT', 'DELETE'])
 const keyFor = accountId => {
   const id = String(accountId || '').trim()
@@ -87,7 +87,7 @@ export const pendingOperations = {
         summary.blocked = true
         break
       }
-      const service = api[item.resource]
+      const service = item.resource === 'log-entries' ? api.logs : api[item.resource]
       if (!service) throw new Error('Unknown pending resource')
       try {
         let response = null
@@ -110,8 +110,24 @@ export const pendingOperations = {
           }
           response = await service.remove(item.recordId, { baseVersion: item.baseVersion, operationId: item.id })
         }
+        const confirmed = item.method === 'DELETE'
+          ? response?.ok === true
+          : response?.item &&
+            response.item.id != null &&
+            (item.method === 'POST' ||
+              (String(response.item.id) === String(item.recordId) &&
+                typeof (response.item.updatedAt ?? response.item.updated_at) === 'string' &&
+                Boolean((response.item.updatedAt ?? response.item.updated_at).trim())))
+
+        if (!confirmed) {
+          // The server may have committed the write. Preserve the original
+          // operation ID so its receipt can be recovered on the next replay.
+          summary.blocked = true
+          break
+        }
+
         this.acknowledge(accountId, item.id)
-        summary.results.push({ operationId: item.id, resource: item.resource, method: item.method, recordId: item.recordId, deleted: response?.deleted === true, item: response?.item || null })
+        summary.results.push({ operationId: item.id, resource: item.resource, method: item.method, recordId: item.recordId, deleted: item.method === 'DELETE' || response?.deleted === true, item: response?.item || null })
         summary.acknowledged += 1
       } catch (error) {
         if (error.status === 409 || error.status === 404 || error.status === 400) {
@@ -137,7 +153,22 @@ export const pendingOperations = {
         // server record visible and flagged so it can be reviewed.
         if (op.status === 'conflict') {
           const existing = items.get(String(op.recordId))
-          if (existing) items.set(String(op.recordId), { ...existing, pendingSync: true, syncConflict: true })
+          if (existing) {
+            items.set(String(op.recordId), {
+              ...existing, pendingSync: true, syncConflict: true
+            })
+          } else {
+            // Display-only placeholder: preserve access to conflict review
+            // when the server record is absent. Never recreate server data.
+            items.set(String(op.recordId), {
+              id: op.recordId,
+              name: 'Deleted Tracker entry',
+              type: 'food',
+              missingServerRecord: true,
+              pendingSync: true,
+              syncConflict: true
+            })
+          }
         } else {
           items.delete(String(op.recordId))
         }
@@ -151,6 +182,78 @@ export const pendingOperations = {
     }
     return [...items.values()]
   },
+  // Prepare a durable retry without discarding the original conflict.
+  // Repeated preparation reuses the same ID and payload for safe retries.
+  prepareConflictRetry(accountId, operationId, serverVersion) {
+    if (!serverVersion) {
+      throw new Error('A current server version is required')
+    }
+
+    const items = this.list(accountId)
+    const index = items.findIndex(item => item.id === operationId)
+
+    if (index < 0) {
+      throw new Error('The original pending operation was not found')
+    }
+
+    const original = items[index]
+
+    if (!['meals', 'log-entries'].includes(original.resource) ||
+        original.method !== 'PUT' ||
+        original.status !== 'conflict') {
+      throw new Error('This conflict cannot be retried automatically')
+    }
+
+    if (original.resolutionRetry) {
+      if (original.resolutionRetry.baseVersion !== serverVersion) {
+        throw new Error('A retry is already prepared for another server version')
+      }
+      return original.resolutionRetry
+    }
+
+    const retry = {
+      id: crypto.randomUUID(),
+      baseVersion: serverVersion,
+      payload: original.payload
+    }
+
+    items[index] = {
+      ...original,
+      resolutionRetry: retry
+    }
+
+    localStorage.setItem(keyFor(accountId), JSON.stringify(items))
+    return retry
+  },
+
+  // Explicitly discard a reviewed conflict in favor of the server.
+  // Never discard a prepared retry: its server outcome may be uncertain.
+  dismissReviewedConflict(accountId, operationId, recordId) {
+    const items = this.list(accountId)
+    const index = items.findIndex(item => item.id === operationId)
+
+    if (index < 0) {
+      throw new Error('The reviewed conflict no longer exists')
+    }
+
+    const operation = items[index]
+
+    if (!['meals', 'log-entries'].includes(operation.resource) ||
+        !['PUT', 'DELETE'].includes(operation.method) ||
+        operation.status !== 'conflict' ||
+        String(operation.recordId) !== String(recordId)) {
+      throw new Error('The pending conflict changed; review it again')
+    }
+
+    if (operation.resolutionRetry) {
+      throw new Error('A resolution retry is already prepared; its outcome must be checked before discarding local changes')
+    }
+
+    items.splice(index, 1)
+    localStorage.setItem(keyFor(accountId), JSON.stringify(items))
+    return true
+  },
+
   // Removal is permitted only after explicit server confirmation.
   acknowledge(accountId, operationId) {
     const items = this.list(accountId)
