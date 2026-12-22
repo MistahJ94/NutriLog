@@ -364,7 +364,7 @@ const resources = {
   "log-entries": {
     table: "log_entries",
     fields: ["entry_type","name","calories","protein","carbs","fat","fiber","foods","quantity","consumed_at"],
-    select: "id, entry_type, name, calories, protein, carbs, fat, fiber, foods, quantity, consumed_at, created_at"
+    select: "id, entry_type, name, calories, protein, carbs, fat, fiber, foods, quantity, consumed_at, created_at, updated_at"
   }
 }
 
@@ -971,6 +971,44 @@ async function protectedApi(req, res, pathname, user) {
     return send(res, 200, mergedResult)
   }
 
+  if (pathname === "/api/preferences/appearance") {
+    if (req.method !== "PATCH") {
+      return send(res, 405, { error: "Method not allowed" })
+    }
+
+    const body = await readBody(req)
+    const themes = ["green","blue","purple","orange","teal","red","pink","indigo","yellow","slate","custom"]
+
+    if (!themes.includes(body.theme) ||
+        !["light", "dark"].includes(body.mode) ||
+        !/^#[0-9a-fA-F]{6}$/.test(String(body.customAccent || "")) ||
+        !body.previousAppearance ||
+        !themes.includes(body.previousAppearance.theme) ||
+        !["light", "dark"].includes(body.previousAppearance.mode) ||
+        !/^#[0-9a-fA-F]{6}$/.test(String(body.previousAppearance.customAccent || ""))) {
+      return send(res, 400, { error: "Invalid appearance preferences or previous appearance" })
+    }
+
+    const rows = await sql.unsafe(
+      "INSERT INTO user_preferences (user_id, theme, mode, accent_color) VALUES ($1,$2,$3,$4) ON CONFLICT (user_id) DO UPDATE SET theme=EXCLUDED.theme, mode=EXCLUDED.mode, accent_color=EXCLUDED.accent_color, updated_at=GREATEST(date_trunc('milliseconds', clock_timestamp()), date_trunc('milliseconds', user_preferences.updated_at) + INTERVAL '1 millisecond') WHERE user_preferences.theme=$5 AND user_preferences.mode=$6 AND user_preferences.accent_color=$7 RETURNING updated_at",
+      [user.id, body.theme, body.mode, body.customAccent,
+       body.previousAppearance.theme, body.previousAppearance.mode,
+       body.previousAppearance.customAccent]
+    )
+
+    if (!rows.length) {
+      return send(res, 409, {
+        error: "Account preferences changed on another device. Refresh to review the latest changes.",
+        code: "SYNC_CONFLICT"
+      })
+    }
+
+    return send(res, 200, {
+      ok: true,
+      syncVersion: rows[0].updated_at.toISOString()
+    })
+  }
+
   if (pathname === "/api/preferences") {
     if (req.method === "GET") {
       const rows = await sql.unsafe("SELECT theme, mode, accent_color, tracker_layout, tab_order, updated_at FROM user_preferences WHERE user_id=$1", [user.id])
@@ -1009,13 +1047,13 @@ async function protectedApi(req, res, pathname, user) {
       if (expectedVersion !== undefined) {
         // Optimistic concurrency: a stale device must not overwrite a newer account save.
         const rows = await sql.unsafe(
-          "INSERT INTO user_preferences (user_id, theme, mode, accent_color, tracker_layout, tab_order) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (user_id) DO UPDATE SET theme=EXCLUDED.theme, mode=EXCLUDED.mode, accent_color=EXCLUDED.accent_color, tracker_layout=(EXCLUDED.tracker_layout - 'plannedMeals' - 'plannedMealDeletedIds') || jsonb_build_object('plannedMeals', CASE WHEN jsonb_typeof(user_preferences.tracker_layout->'plannedMeals') = 'array' THEN user_preferences.tracker_layout->'plannedMeals' ELSE '[]'::jsonb END, 'plannedMealDeletedIds', CASE WHEN jsonb_typeof(user_preferences.tracker_layout->'plannedMealDeletedIds') = 'array' THEN user_preferences.tracker_layout->'plannedMealDeletedIds' ELSE '[]'::jsonb END), tab_order=EXCLUDED.tab_order, updated_at=NOW() WHERE $7::timestamptz IS NOT NULL AND date_trunc('milliseconds', user_preferences.updated_at) = $7::timestamptz RETURNING updated_at",
-          [user.id, theme, mode, accent, JSON.stringify(layout), JSON.stringify(order), expectedVersion]
+          "INSERT INTO user_preferences (user_id, theme, mode, accent_color, tracker_layout, tab_order) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (user_id) DO UPDATE SET theme=CASE WHEN $8::boolean THEN user_preferences.theme ELSE EXCLUDED.theme END, mode=CASE WHEN $8::boolean THEN user_preferences.mode ELSE EXCLUDED.mode END, accent_color=CASE WHEN $8::boolean THEN user_preferences.accent_color ELSE EXCLUDED.accent_color END, tracker_layout=(EXCLUDED.tracker_layout - 'plannedMeals' - 'plannedMealDeletedIds') || jsonb_build_object('plannedMeals', CASE WHEN jsonb_typeof(user_preferences.tracker_layout->'plannedMeals') = 'array' THEN user_preferences.tracker_layout->'plannedMeals' ELSE '[]'::jsonb END, 'plannedMealDeletedIds', CASE WHEN jsonb_typeof(user_preferences.tracker_layout->'plannedMealDeletedIds') = 'array' THEN user_preferences.tracker_layout->'plannedMealDeletedIds' ELSE '[]'::jsonb END), tab_order=EXCLUDED.tab_order, updated_at=GREATEST(date_trunc('milliseconds', clock_timestamp()), date_trunc('milliseconds', user_preferences.updated_at) + INTERVAL '1 millisecond') WHERE $7::timestamptz IS NOT NULL AND date_trunc('milliseconds', user_preferences.updated_at) = $7::timestamptz RETURNING updated_at",
+          [user.id, theme, mode, accent, sql.json(layout), sql.json(order), expectedVersion, body.layoutOnly === true]
         )
         if (!rows.length) return send(res, 409, { error: "Account preferences changed on another device. Refresh to review the latest changes.", code: "SYNC_CONFLICT" })
         return send(res, 200, { ok: true, syncVersion: rows[0].updated_at.toISOString() })
       }
-      const rows = await sql.unsafe("INSERT INTO user_preferences (user_id, theme, mode, accent_color, tracker_layout, tab_order) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (user_id) DO UPDATE SET theme=EXCLUDED.theme, mode=EXCLUDED.mode, accent_color=EXCLUDED.accent_color, tracker_layout=(EXCLUDED.tracker_layout - 'plannedMeals' - 'plannedMealDeletedIds') || jsonb_build_object('plannedMeals', CASE WHEN jsonb_typeof(user_preferences.tracker_layout->'plannedMeals') = 'array' THEN user_preferences.tracker_layout->'plannedMeals' ELSE '[]'::jsonb END, 'plannedMealDeletedIds', CASE WHEN jsonb_typeof(user_preferences.tracker_layout->'plannedMealDeletedIds') = 'array' THEN user_preferences.tracker_layout->'plannedMealDeletedIds' ELSE '[]'::jsonb END), tab_order=EXCLUDED.tab_order, updated_at=NOW() RETURNING updated_at", [user.id, theme, mode, accent, JSON.stringify(layout), JSON.stringify(order)])
+      const rows = await sql.unsafe("INSERT INTO user_preferences (user_id, theme, mode, accent_color, tracker_layout, tab_order) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (user_id) DO UPDATE SET theme=user_preferences.theme, mode=user_preferences.mode, accent_color=user_preferences.accent_color, tracker_layout=(EXCLUDED.tracker_layout - 'plannedMeals' - 'plannedMealDeletedIds') || jsonb_build_object('plannedMeals', CASE WHEN jsonb_typeof(user_preferences.tracker_layout->'plannedMeals') = 'array' THEN user_preferences.tracker_layout->'plannedMeals' ELSE '[]'::jsonb END, 'plannedMealDeletedIds', CASE WHEN jsonb_typeof(user_preferences.tracker_layout->'plannedMealDeletedIds') = 'array' THEN user_preferences.tracker_layout->'plannedMealDeletedIds' ELSE '[]'::jsonb END), tab_order=EXCLUDED.tab_order, updated_at=GREATEST(date_trunc('milliseconds', clock_timestamp()), date_trunc('milliseconds', user_preferences.updated_at) + INTERVAL '1 millisecond') RETURNING updated_at", [user.id, theme, mode, accent, sql.json(layout), sql.json(order)])
       return send(res, 200, { ok: true, syncVersion: rows[0].updated_at.toISOString() })
     }
     return send(res, 405, { error: "Method not allowed" })
@@ -1173,6 +1211,13 @@ async function protectedApi(req, res, pathname, user) {
   if (req.method === "PUT" && id && match[1] === "log-entries") {
     const body = await readBody(req)
     if (!body.name || !["food", "meal"].includes(body.entry_type)) return send(res, 400, { error: "Valid log entry data is required" })
+    const operationId = req.headers["x-nutrilog-operation-id"]
+    if (operationId !== undefined && (typeof operationId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(operationId))) {
+      return send(res, 400, { error: "Invalid operation ID" })
+    }
+    if (operationId && !baseVersion) {
+      return send(res, 400, { error: "A base version is required for an idempotent Tracker update" })
+    }
     const values = config.fields.map(field => {
       if (["calories","protein","carbs","fat","fiber"].includes(field)) return numberValue(body[field])
       if (field === "foods") return Array.isArray(body[field]) ? body[field] : []
@@ -1180,12 +1225,113 @@ async function protectedApi(req, res, pathname, user) {
       return body[field] ?? null
     })
     const setClause = config.fields.map((field, i) => field + " = $" + (i + 2)).join(", ")
-    const rows = await sql.unsafe("UPDATE " + config.table + " SET " + setClause + " WHERE user_id = $1 AND id = $" + (config.fields.length + 2) + " RETURNING " + config.select, [user.id, ...values, id])
+
+    if (operationId && baseVersion) {
+      const resource = match[1]
+      const requestHash = crypto.createHash("sha256").update(JSON.stringify({
+        resource, method: "PUT", id, baseVersion, body: values
+      })).digest("hex")
+
+      const result = await sql.begin(async tx => {
+        const reserved = await tx.unsafe(
+          "INSERT INTO sync_operation_receipts (user_id, operation_id, resource, method, request_hash, result_id) VALUES ($1,$2,$3,'PUT',$4,$5) ON CONFLICT (user_id, operation_id) DO NOTHING RETURNING operation_id",
+          [user.id, operationId, resource, requestHash, id]
+        )
+
+        if (!reserved.length) {
+          const receipts = await tx.unsafe(
+            "SELECT resource, method, request_hash, response_body FROM sync_operation_receipts WHERE user_id=$1 AND operation_id=$2",
+            [user.id, operationId]
+          )
+          const receipt = receipts[0]
+          if (!receipt || receipt.resource !== resource || receipt.method !== "PUT" || receipt.request_hash !== requestHash) {
+            return { status: 409, body: { error: "Operation ID reused with different data", code: "SYNC_CONFLICT" }, changed: false }
+          }
+          if (!receipt.response_body) throw new Error("Incomplete sync receipt")
+
+          return {
+            status: 200,
+            body: {
+              ...(typeof receipt.response_body === "string"
+                ? JSON.parse(receipt.response_body)
+                : receipt.response_body),
+              replayed: true
+            },
+            changed: false
+          }
+        }
+
+        const updated = await tx.unsafe(
+          "UPDATE " + config.table + " SET " + setClause +
+          ", updated_at=GREATEST(date_trunc('milliseconds', clock_timestamp()), date_trunc('milliseconds', updated_at) + INTERVAL '1 millisecond')" +
+          " WHERE user_id=$1 AND id=$" + (config.fields.length + 2) +
+          " AND date_trunc('milliseconds', updated_at)=$" + (config.fields.length + 3) +
+          "::timestamptz RETURNING " + config.select,
+          [user.id, ...values, id, baseVersion]
+        )
+
+        if (!updated.length) {
+          const exists = await tx.unsafe(
+            "SELECT 1 FROM " + config.table + " WHERE user_id=$1 AND id=$2",
+            [user.id, id]
+          )
+          throw Object.assign(
+            new Error(exists.length ? "Tracker entry changed on another device. Review before retrying." : "Not found"),
+            { syncStatus: exists.length ? 409 : 404 }
+          )
+        }
+
+        const response = { item: updated[0] }
+        await tx.unsafe(
+          "UPDATE sync_operation_receipts SET response_body=$3::jsonb, completed_at=NOW() WHERE user_id=$1 AND operation_id=$2",
+          [user.id, operationId, JSON.stringify(response)]
+        )
+        return { status: 200, body: response, changed: true }
+      }).catch(error => {
+        if (error.syncStatus) {
+          return {
+            status: error.syncStatus,
+            body: {
+              error: error.message,
+              code: error.syncStatus === 409 ? "SYNC_CONFLICT" : "NOT_FOUND"
+            },
+            changed: false
+          }
+        }
+        throw error
+      })
+
+      if (result.changed) notifyProgressChanged(user.id)
+      return send(res, result.status, result.body)
+    }
+
+    const rows = await sql.unsafe(
+      "UPDATE " + config.table + " SET " + setClause +
+      ", updated_at=GREATEST(date_trunc('milliseconds', clock_timestamp()), date_trunc('milliseconds', updated_at) + INTERVAL '1 millisecond')" +
+      " WHERE user_id=$1 AND id=$" + (config.fields.length + 2) +
+      (baseVersion ? " AND date_trunc('milliseconds', updated_at)=$" + (config.fields.length + 3) + "::timestamptz" : "") +
+      " RETURNING " + config.select,
+      [user.id, ...values, id, ...(baseVersion ? [baseVersion] : [])]
+    )
+
+    if (!rows.length && baseVersion) {
+      const exists = await sql.unsafe(
+        "SELECT 1 FROM " + config.table + " WHERE user_id=$1 AND id=$2",
+        [user.id, id]
+      )
+      if (exists.length) {
+        return send(res, 409, {
+          error: "Tracker entry changed on another device. Review before retrying.",
+          code: "SYNC_CONFLICT"
+        })
+      }
+    }
+
     if (rows.length) notifyProgressChanged(user.id)
     return rows.length ? send(res, 200, { item: rows[0] }) : send(res, 404, { error: "Not found" })
   }
 
-  if (req.method === "DELETE" && id && baseVersion && (match[1] === "foods" || match[1] === "meals") && req.headers["x-nutrilog-operation-id"]) {
+  if (req.method === "DELETE" && id && baseVersion && (match[1] === "foods" || match[1] === "meals" || match[1] === "log-entries") && req.headers["x-nutrilog-operation-id"]) {
     const operationId = req.headers["x-nutrilog-operation-id"]
     if (typeof operationId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(operationId)) {
       return send(res, 400, { error: "Invalid operation ID" })
@@ -1238,11 +1384,17 @@ async function protectedApi(req, res, pathname, user) {
       if (error.syncStatus) return { status: error.syncStatus, body: { error: error.message, code: error.syncStatus === 409 ? "SYNC_CONFLICT" : "NOT_FOUND" } }
       throw error
     })
+    if (resource === "log-entries" &&
+        result.status === 200 &&
+        result.body?.ok === true &&
+        result.body?.replayed !== true) {
+      notifyProgressChanged(user.id)
+    }
     return send(res, result.status, result.body)
   }
 
   if (req.method === "DELETE" && id) {
-    const guarded = baseVersion && (match[1] === "foods" || match[1] === "meals")
+    const guarded = baseVersion && (match[1] === "foods" || match[1] === "meals" || match[1] === "log-entries")
     const rows = await sql.unsafe(
       "DELETE FROM " + config.table + " WHERE user_id=$1 AND id=$2" + (guarded ? " AND date_trunc('milliseconds', updated_at)=$3::timestamptz" : "") + " RETURNING id",
       [user.id, id, ...(guarded ? [baseVersion] : [])]
@@ -1277,7 +1429,7 @@ async function protectedApi(req, res, pathname, user) {
     }
     // For opt-in offline creates, commit the record and its replay receipt
     // in the SAME transaction. Receipts survive subsequent record deletion.
-    if (operationId && (match[1] === "foods" || match[1] === "meals")) {
+    if (operationId && (match[1] === "foods" || match[1] === "meals" || match[1] === "log-entries")) {
       const resource = match[1]
       const digest = crypto.createHash("sha256").update(user.id + ":" + resource + ":" + operationId).digest("hex")
       const stableId = digest.slice(0, 8) + "-" + digest.slice(8, 12) + "-4" + digest.slice(13, 16) + "-a" + digest.slice(17, 20) + "-" + digest.slice(20, 32)
@@ -1327,8 +1479,13 @@ async function protectedApi(req, res, pathname, user) {
           "UPDATE sync_operation_receipts SET response_body=$3::jsonb, completed_at=NOW() WHERE user_id=$1 AND operation_id=$2",
           [user.id, operationId, JSON.stringify(response)]
         )
-        return { status: 201, body: response }
+        return {
+          status: 201,
+          body: response,
+          createdTrackerEntry: resource === "log-entries"
+        }
       })
+      if (result.createdTrackerEntry) notifyProgressChanged(user.id)
       return send(res, result.status, result.body)
     }
     const placeholders = config.fields.map((_, i) => "$" + (i + 2)).join(", ")
@@ -1445,7 +1602,7 @@ const server = http.createServer(async (req, res) => {
         "Access-Control-Allow-Origin": requestOrigin,
         "Access-Control-Allow-Credentials": "true",
         "Access-Control-Allow-Headers": "Content-Type, Authorization, X-NutriLog-Client, X-NutriLog-Operation-Id, X-NutriLog-Base-Version",
-        "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS"
+        "Access-Control-Allow-Methods": "GET,POST,PUT,PATCH,DELETE,OPTIONS"
       })
     } else {
       res.writeHead(204)

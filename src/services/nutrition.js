@@ -27,3 +27,17 @@ export const scaleNutrition = (item, quantity = 1) => {
     fiber: Math.round((Number(item.fiber) || 0) * multiplier * 100) / 100,
   }
 }
+
+// Scale a logged entry from its original nutrition and serving quantity.
+// Always use the baseline rather than previously rounded display values.
+export const scaleLoggedNutrition = (baselineNutrition, baselineQuantity, requestedQuantity) => {
+  const original = Number(baselineQuantity)
+  const requested = Number(requestedQuantity)
+
+  if (!Number.isFinite(original) || original <= 0 ||
+      !Number.isFinite(requested) || requested <= 0) {
+    throw new Error('Serving quantities must be positive finite numbers.')
+  }
+
+  return scaleNutrition(baselineNutrition, requested / original)
+}

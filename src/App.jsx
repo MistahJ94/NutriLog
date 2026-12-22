@@ -12,8 +12,11 @@ const getLocalDateString = (date = new Date()) => {
   const day = String(date.getDate()).padStart(2, '0')
   return year + '-' + month + '-' + day
 }
-import { storage, api, normalizeServerData, calculateMealTotals, scaleNutrition, getConfiguredServerUrl, isNutriLogNative, isOfflineMode } from './services'
+import { storage, api, normalizeServerData, calculateMealTotals, scaleNutrition, scaleLoggedNutrition, getConfiguredServerUrl, isNutriLogNative, isOfflineMode } from './services'
 import { pendingOperations } from './services/pendingOperations'
+import { normalizeLogWriteResponse } from './services/logResponse.js'
+import { assessPreferenceConflict } from './services/preferenceConflict'
+import { normalizeTabOrder as normalizeTabOrderUtility } from './services/tabOrder'
 
 // Goal-relative color scale shared by the nutrition progress rings.
 // A zero or missing goal has no meaningful completion percentage.
@@ -107,6 +110,30 @@ function LoggedMealServingInput({ quantity, foodName, onCommit }) {
     onBlur={commit}
     onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur() }}
     aria-label={`Servings of ${foodName}`} title="Enter a positive quantity, such as 0.5" />
+}
+
+function LoggedMealDetails({ foods = [] }) {
+  return (
+    <div className="logged-meal-details">
+      <div className="logged-meal-details-header">
+        <strong>Meal ingredients</strong>
+        <span>{foods.length} {foods.length === 1 ? 'food' : 'foods'}</span>
+      </div>
+      <div className="logged-meal-ingredients">
+        {foods.map((food, index) => (
+          <div className="logged-meal-ingredient" key={index}>
+            <div className="logged-meal-ingredient-info">
+              <strong>{food.name}</strong>
+              <small>{food.quantity} {Number(food.quantity) === 1 ? 'serving' : 'servings'}</small>
+            </div>
+            <span className="logged-meal-ingredient-calories">
+              {(Number(food.calories || 0) * (Number(food.quantity) || 1)).toFixed(0)} kcal
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
 }
 
 function AdminPanel({ user }) {
@@ -318,7 +345,7 @@ function App({ user, initialServerData, onRefresh, onLogout, onChangeServer }) {
   // Navigation
   const [activeTab, setActiveTabState] = useState(() => {
     const stored = sessionStorage.getItem('nutrilog-active-tab')
-    return ['tracker', 'planner', 'foods', 'meals', 'settings', 'admin'].includes(stored) ? stored : 'tracker'
+    return ['tracker', 'planner', 'foods', 'meals', 'goals', 'activity', 'graphs', 'shared', 'settings', 'admin'].includes(stored) ? stored : 'tracker'
   })
   const activeTabRef = useRef(activeTab)
   const navigationStack = useRef([])
@@ -463,10 +490,11 @@ function App({ user, initialServerData, onRefresh, onLogout, onChangeServer }) {
     settings: Settings,
     admin: Shield
   }
+  const normalizeTabOrder = order => normalizeTabOrderUtility(order, tabDefaults, user?.role === "admin")
   const [tabOrder, setTabOrder] = useState(() => {
     try {
       const serverOrder = Array.isArray(initialServerData?.preferences?.tabOrder) ? initialServerData.preferences.tabOrder : null
-      if (serverOrder?.length) return serverOrder
+      if (serverOrder?.length) return normalizeTabOrder(serverOrder)
       const key = 'nutrilog-tab-order-' + (user?.id || 'default')
       const saved = JSON.parse(localStorage.getItem(key))
       const available = user?.role === 'admin' ? [...tabDefaults, 'admin'] : tabDefaults
@@ -479,22 +507,18 @@ function App({ user, initialServerData, onRefresh, onLogout, onChangeServer }) {
   })
   const [customizeTabs, setCustomizeTabs] = useState(false)
   const [showMobileMore, setShowMobileMore] = useState(false)
-  const mobileNavigationRef = useRef(null)
   useEffect(() => {
-    if (!showMobileMore) return undefined
-    const dismissOutside = event => {
-      if (!mobileNavigationRef.current?.contains(event.target)) setShowMobileMore(false)
-    }
-    const dismissEscape = event => {
+    if (!showMobileMore) return
+    const onKeyDown = event => {
       if (event.key === 'Escape') setShowMobileMore(false)
     }
-    document.addEventListener('pointerdown', dismissOutside)
-    document.addEventListener('keydown', dismissEscape)
-    return () => {
-      document.removeEventListener('pointerdown', dismissOutside)
-      document.removeEventListener('keydown', dismissEscape)
-    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
   }, [showMobileMore])
+  const navigateFromMore = tabId => {
+    setActiveTab(tabId)
+    setShowMobileMore(false)
+  }
   const tabDragRef = useRef(null)
   const [draggingTab, setDraggingTab] = useState(null)
   const [theme, setTheme] = useState(() => initialServerData?.preferences?.theme || localStorage.getItem('nutrilog-theme') || 'orange')
@@ -626,6 +650,7 @@ function App({ user, initialServerData, onRefresh, onLogout, onChangeServer }) {
     savePlannedMeals([...plannedMeals, scheduled])
   }
   const [foodSort, setFoodSort] = useState('newest')
+  const [foodLibraryFilter, setFoodLibraryFilter] = useState('all')
   const [quickFoodFilter, setQuickFoodFilter] = useState('all')
   const [favoriteFoodIds, setFavoriteFoodIds] = useState(() => {
     try {
@@ -662,6 +687,9 @@ function App({ user, initialServerData, onRefresh, onLogout, onChangeServer }) {
   
   // Meals Database
   const [savedMeals, setSavedMeals] = useState([])
+  const [mealConflictReview, setMealConflictReview] = useState(null)
+  const [mealConflictLoading, setMealConflictLoading] = useState(false)
+  const [mealConflictError, setMealConflictError] = useState('')
   const [editingMealId, setEditingMealId] = useState(null)
   
   // Today's log (foods and meals consumed)
@@ -714,13 +742,29 @@ function App({ user, initialServerData, onRefresh, onLogout, onChangeServer }) {
   const [mealFoodSort, setMealFoodSort] = useState('name')
   const [trackerHistoryDate, setTrackerHistoryDate] = useState(() => getLocalDateString())
   const [showTrackerHistory, setShowTrackerHistory] = useState(false)
-  const [historyCalendarVisible, setHistoryCalendarVisible] = useState(false)
   const [mealHistoryDate, setMealHistoryDate] = useState(() => getLocalDateString())
   const [showMealHistory, setShowMealHistory] = useState(false)
   const [expandedLogEntryId, setExpandedLogEntryId] = useState(null)
   const [editingLogMeal, setEditingLogMeal] = useState(null)
   const [loggedMealFoodSearch, setLoggedMealFoodSearch] = useState('')
   const [editingLogEntry, setEditingLogEntry] = useState(null)
+  const [trackerConflictReview, setTrackerConflictReview] = useState(null)
+  const [trackerConflictLoading, setTrackerConflictLoading] = useState(false)
+  const [trackerConflictError, setTrackerConflictError] = useState('')
+  const trackerConflictPanelRef = useRef(null)
+
+  useEffect(() => {
+    if (!trackerConflictReview && !trackerConflictError) return
+
+    const panel = trackerConflictPanelRef.current
+    if (!panel) return
+
+    panel.scrollIntoView({
+      behavior: 'smooth',
+      block: 'start'
+    })
+    panel.focus({ preventScroll: true })
+  }, [trackerConflictReview, trackerConflictError])
   // Latest overlay state is read by native Back, browser Back and Escape.
   // Priority: entry editor, meal editor, food editor, meal form, expanded meal.
   backActionRef.current = () => {
@@ -813,10 +857,241 @@ function App({ user, initialServerData, onRefresh, onLogout, onChangeServer }) {
   const preferenceSaveQueue = useRef(Promise.resolve())
   const preferenceSyncVersion = useRef(initialServerData?.preferences?.syncVersion ?? null)
   const preferenceConflict = useRef(false)
+  const preferenceConflictRetries = useRef(0)
   const remotePlansHydrating = useRef(false)
+  const remoteLayoutHydrating = useRef(false)
   const preferenceSaveRevision = useRef(0)
   const latestPreferences = useRef(null)
+  // Track local preference writes and remote hydration separately.
+  const preferenceWritePending = useRef(false)
+  const preferenceRemoteHydrating = useRef(false)
+  const preferenceLastConfirmed = useRef(
+    initialServerData?.preferences?.syncVersion
+      ? {
+          trackerLayout: initialServerData.preferences.trackerLayout,
+          tabOrder: initialServerData.preferences.tabOrder
+        }
+      : null
+  )
+  const preferenceStartupChecked = useRef(false)
+  const preferencePollBusy = useRef(false)
+  const appearanceWritePending = useRef(false)
+  const appearanceConflict = useRef(false)
+  const appearanceConflictSelection = useRef(null)
+  const currentAppearance = useRef(null)
+  currentAppearance.current = { theme, mode, customAccent }
   const [syncRetry, setSyncRetry] = useState(0)
+  const [layoutSyncError, setLayoutSyncError] = useState('')
+  const [layoutConflictReview, setLayoutConflictReview] = useState(null)
+  const [layoutConflictBusy, setLayoutConflictBusy] = useState(false)
+  const currentLayoutSnapshot = useRef(null)
+  currentLayoutSnapshot.current = {
+    trackerLayout: {
+      template: trackerLayout.template,
+      columns: trackerLayout.columns,
+      cards: trackerLayout.cards,
+      order: trackerLayout.order,
+      timeZone: selectedTimeZone
+    },
+    tabOrder: [...tabOrder]
+  }
+
+  const reviewLayoutConflict = async () => {
+    if (layoutConflictBusy) return
+    if (isOfflineMode()) {
+      setLayoutSyncError('Connect to the server before reviewing layout changes.')
+      return
+    }
+
+    setLayoutConflictBusy(true)
+    try {
+      const remote = (await api.preferences.get()).preferences
+      if (!remote?.syncVersion) {
+        throw new Error('No versioned server layout is available for review.')
+      }
+
+      setLayoutConflictReview({
+        server: remote,
+        local: {
+          trackerLayout: {
+            template: trackerLayout.template,
+            columns: trackerLayout.columns,
+            cards: trackerLayout.cards,
+            order: trackerLayout.order,
+            timeZone: selectedTimeZone
+          },
+          tabOrder: [...tabOrder]
+        }
+      })
+    } catch (error) {
+      setLayoutSyncError(
+        'Unable to review layout conflict: ' +
+        String(error?.message || 'Unknown server error')
+      )
+    } finally {
+      setLayoutConflictBusy(false)
+    }
+  }
+
+  const verifyLayoutConflictReview = async () => {
+    if (!layoutConflictReview?.server?.syncVersion) {
+      throw new Error('Review the server layout before choosing a recovery option.')
+    }
+    if (isOfflineMode()) {
+      throw new Error('Connect to the server before resolving a layout conflict.')
+    }
+
+    const reviewedLocal = JSON.stringify(layoutConflictReview.local)
+    const currentLocal = () =>
+      JSON.stringify(currentLayoutSnapshot.current)
+    if (currentLocal() !== reviewedLocal) {
+      setLayoutConflictReview(null)
+      throw new Error('Device layout changed. Review the conflict again.')
+    }
+
+    const latest = (await api.preferences.get()).preferences
+    if (currentLocal() !== reviewedLocal) {
+      setLayoutConflictReview(null)
+      throw new Error('Device layout changed during verification. Review again.')
+    }
+    if (!latest?.syncVersion ||
+        latest.syncVersion !== layoutConflictReview.server.syncVersion) {
+      setLayoutConflictReview(null)
+      throw new Error(
+        'Server preferences changed since your review. Review the latest version before continuing.'
+      )
+    }
+
+    return latest
+  }
+
+  const handleUseServerLayout = async () => {
+    if (layoutConflictBusy || !layoutConflictReview) return
+
+    if (!window.confirm(
+      'Replace your unsynchronized device layout with the reviewed server layout? ' +
+      'Your local layout changes will be discarded. Planned meals and appearance will be preserved.'
+    )) return
+
+    setLayoutConflictBusy(true)
+    preferenceConflict.current = true
+    preferenceSaveRevision.current += 1
+    try {
+      // Finish previously queued writes before verifying the server.
+      await preferenceSaveQueue.current.catch(() => {})
+      const latest = await verifyLayoutConflictReview()
+
+      // Invalidate any previously scheduled preference save.
+      preferenceSaveRevision.current += 1
+      remoteLayoutHydrating.current = true
+
+      // Adopt the server baseline without changing planned meals or appearance.
+      preferenceSyncVersion.current = latest.syncVersion
+      preferenceLastConfirmed.current = {
+        trackerLayout: latest.trackerLayout,
+        tabOrder: latest.tabOrder
+      }
+      preferenceWritePending.current = false
+      preferenceConflictRetries.current = 0
+
+      const serverLayout = latest.trackerLayout || {}
+      setTrackerLayout(previous => ({
+        ...previous,
+        template: serverLayout.template || 'balanced',
+        columns: Number(serverLayout.columns) || 3,
+        cards: serverLayout.cards && typeof serverLayout.cards === 'object'
+          ? serverLayout.cards : {},
+        order: Array.isArray(serverLayout.order) && serverLayout.order.length
+          ? serverLayout.order
+          : ['calories', 'remaining', 'protein', 'carbs', 'fat', 'fiber']
+      }))
+      setTabOrder(normalizeTabOrder(latest.tabOrder))
+      setTimeZoneOverride(serverLayout.timeZone || "auto")
+
+      preferenceConflict.current = false
+      setLayoutConflictReview(null)
+      setLayoutSyncError('')
+    } catch (error) {
+      setLayoutSyncError(
+        'Unable to accept server layout: ' +
+        String(error?.message || 'Unknown error')
+      )
+    } finally {
+      setLayoutConflictBusy(false)
+    }
+  }
+
+  const handleKeepMyLayout = async () => {
+    const review = layoutConflictReview
+    if (layoutConflictBusy || !review) return
+
+    if (!window.confirm(
+      'Replace the server layout with the reviewed device layout? ' +
+      'The current server layout will be overwritten. Appearance and planned meals will be preserved.'
+    )) return
+
+    setLayoutConflictBusy(true)
+    preferenceConflict.current = true
+    preferenceSaveRevision.current += 1
+
+    try {
+      // Drain already-queued writes before checking the reviewed version.
+      await preferenceSaveQueue.current.catch(() => {})
+      const latest = await verifyLayoutConflictReview()
+      const localLayout = review.local.trackerLayout
+
+      // Preserve the latest server-owned preferences and replace only layout fields.
+      const submitted = {
+        ...latest,
+        trackerLayout: {
+          ...(latest.trackerLayout || {}),
+          template: localLayout.template,
+          columns: localLayout.columns,
+          cards: localLayout.cards,
+          order: localLayout.order,
+          timeZone: localLayout.timeZone
+        },
+        tabOrder: normalizeTabOrder(review.local.tabOrder),
+        syncVersion: latest.syncVersion
+      }
+
+      const result = await api.preferences.save(submitted)
+
+      preferenceSyncVersion.current = result.syncVersion ?? latest.syncVersion
+      preferenceLastConfirmed.current = {
+        trackerLayout: submitted.trackerLayout,
+        tabOrder: submitted.tabOrder
+      }
+      preferenceWritePending.current = false
+      preferenceConflictRetries.current = 0
+      remoteLayoutHydrating.current = true
+
+      setTrackerLayout(previous => ({
+        ...previous,
+        template: localLayout.template || 'balanced',
+        columns: Number(localLayout.columns) || 3,
+        cards: localLayout.cards && typeof localLayout.cards === 'object'
+          ? localLayout.cards : {},
+        order: Array.isArray(localLayout.order) && localLayout.order.length
+          ? localLayout.order
+          : ['calories', 'remaining', 'protein', 'carbs', 'fat', 'fiber']
+      }))
+      setTabOrder(normalizeTabOrder(review.local.tabOrder))
+      setTimeZoneOverride(localLayout.timeZone || 'auto')
+
+      preferenceConflict.current = false
+      setLayoutConflictReview(null)
+      setLayoutSyncError('')
+    } catch (error) {
+      preferenceConflict.current = true
+      setLayoutSyncError(
+        'Unable to keep the device layout: ' +
+        String(error?.message || 'Unknown server error')
+      )
+    } finally {
+      setLayoutConflictBusy(false)
+    }
+  }
 
   const [plannerSyncError, setPlannerSyncError] = useState('')
   const recoverPlannedMeals = async () => {
@@ -861,7 +1136,6 @@ function App({ user, initialServerData, onRefresh, onLogout, onChangeServer }) {
       const missing = normalized.filter(item => !deleted.has(String(item.id)) && !ids.has(String(item.id)))
       if (missing.length) throw new Error('Server returned ' + remotePlans.length + ' of ' + normalized.length + ' submitted meals; ' + missing.length + ' missing. First missing ID: ' + String(missing[0].id).slice(0, 90))
       preferenceSyncVersion.current = result.syncVersion
-      preferenceConflict.current = false
       if (!malformed.length) {
         remotePlansHydrating.current = true
         setPlannedMeals(remotePlans)
@@ -871,21 +1145,30 @@ function App({ user, initialServerData, onRefresh, onLogout, onChangeServer }) {
       setPlannerSyncStatus(malformed.length ? 'error' : 'saved')
     } catch (error) {
       setPlannerSyncError(String(error?.message || 'Unknown server error'))
-      preferenceConflict.current = true
       setPlannerSyncStatus('conflict')
     }
   }
 
   useEffect(() => {
-    if (!isInitialLoadComplete || preferenceConflict.current) return
-    if (remotePlansHydrating.current) { remotePlansHydrating.current = false; return }
+    if (!isInitialLoadComplete) return
+    if (!preferenceStartupChecked.current) {
+      preferenceStartupChecked.current = true
+      return
+    }
+    // Clear hydration flags even when a preference conflict is pending.
+    const wasHydrating = remotePlansHydrating.current
+    const wasLayoutHydrating = remoteLayoutHydrating.current
+    remotePlansHydrating.current = false
+    remoteLayoutHydrating.current = false
+    if (wasHydrating || wasLayoutHydrating || preferenceConflict.current) return
     const preferences = {
       theme, mode, customAccent,
       trackerLayout: { template: trackerLayout.template, columns: trackerLayout.columns, cards: trackerLayout.cards,
         order: trackerLayout.order, timeZone: selectedTimeZone, plannedMeals },
-      tabOrder
+      tabOrder: normalizeTabOrder(tabOrder)
     }
     latestPreferences.current = preferences
+    preferenceWritePending.current = true
     const revision = ++preferenceSaveRevision.current
     const timer = setTimeout(() => {
       preferenceSaveQueue.current = preferenceSaveQueue.current.catch(() => {}).then(async () => {
@@ -899,18 +1182,259 @@ function App({ user, initialServerData, onRefresh, onLogout, onChangeServer }) {
             }
           }
           if (revision !== preferenceSaveRevision.current) return
-          const result = await api.preferences.save({ ...latestPreferences.current, syncVersion: preferenceSyncVersion.current })
+          const submittedPreferences = latestPreferences.current
+
+          // Verify layout independently of appearance and planner version changes.
+          if (!isOfflineMode()) {
+            const remote = (await api.preferences.get()).preferences
+            if (revision !== preferenceSaveRevision.current) return
+
+            if (!remote && preferenceLastConfirmed.current) {
+              throw Object.assign(
+                new Error('Previously saved preferences are missing from the server'),
+                { status: 409 }
+              )
+            }
+
+            if (remote) {
+              const assessment = assessPreferenceConflict(
+                preferenceLastConfirmed.current,
+                remote,
+                submittedPreferences
+              )
+
+              if (assessment.action === 'review') {
+                throw Object.assign(new Error(assessment.reason), { status: 409 })
+              }
+
+              preferenceSyncVersion.current = remote.syncVersion
+
+              if (assessment.action === 'already-saved') {
+                preferenceLastConfirmed.current = submittedPreferences
+                preferenceWritePending.current = false
+                preferenceConflictRetries.current = 0
+                preferenceConflict.current = false
+                setLayoutSyncError('')
+                return
+              }
+            }
+          }
+
+          // Recovery may have started while the server preflight was running.
+          if (revision !== preferenceSaveRevision.current || preferenceConflict.current) return
+          const result = await api.preferences.save({ ...submittedPreferences, syncVersion: preferenceSyncVersion.current })
           preferenceSyncVersion.current = result.syncVersion ?? preferenceSyncVersion.current
+          if (revision === preferenceSaveRevision.current) {
+            preferenceLastConfirmed.current = submittedPreferences
+            preferenceWritePending.current = false
+            preferenceConflictRetries.current = 0
+            preferenceConflict.current = false
+            setLayoutSyncError('')
+          }
         } catch (error) {
-          if (String(error?.message || '').includes('changed on another device')) {
-            preferenceConflict.current = true
+          if (error?.status === 409 ||
+              String(error?.message || '').includes('changed on another device')) {
+            try {
+              const latest = (await api.preferences.get()).preferences
+              if (revision !== preferenceSaveRevision.current) return
+
+              const assessment = assessPreferenceConflict(
+                preferenceLastConfirmed.current,
+                latest,
+                latestPreferences.current
+              )
+
+              if (latest?.syncVersion) {
+                preferenceSyncVersion.current = latest.syncVersion
+              }
+
+              if (assessment.action === 'already-saved') {
+                preferenceLastConfirmed.current = latestPreferences.current
+                preferenceWritePending.current = false
+                preferenceConflictRetries.current = 0
+                preferenceConflict.current = false
+                setLayoutSyncError('')
+              } else if (
+                assessment.action === 'retry' &&
+                preferenceConflictRetries.current < 1
+              ) {
+                preferenceConflictRetries.current += 1
+                preferenceConflict.current = false
+                setSyncRetry(value => value + 1)
+              } else {
+                preferenceConflict.current = true
+                setLayoutSyncError(
+                  'Layout changes could not be synchronized safely. ' +
+                  'Your local changes have not been overwritten. ' +
+                  (assessment.reason || 'Review is required.')
+                )
+                console.warn('Layout preference conflict requires review:', assessment.reason)
+              }
+            } catch (refreshError) {
+              preferenceConflict.current = true
+              setLayoutSyncError(
+                'Unable to verify layout changes with the server. ' +
+                'Your local changes have been preserved. ' +
+                'Synchronization is paused until the conflict can be reviewed.'
+              )
+              console.warn('Preference conflict refresh failed:', refreshError)
+            }
           }
         }
       })
     }, 600)
     return () => clearTimeout(timer)
-  }, [theme, mode, customAccent, trackerLayout.template, trackerLayout.columns, trackerLayout.cards,
+  }, [trackerLayout.template, trackerLayout.columns, trackerLayout.cards,
     trackerLayout.order, tabOrder, isInitialLoadComplete, selectedTimeZone, syncRetry])
+
+  // Save appearance independently from tracker layout and planned meals.
+  const appearanceSaveBaseline = useRef({
+    theme: initialServerData?.preferences?.theme || localStorage.getItem('nutrilog-theme') || 'orange',
+    mode: initialServerData?.preferences?.mode || localStorage.getItem('nutrilog-mode') || 'light',
+    customAccent: initialServerData?.preferences?.customAccent || localStorage.getItem('nutrilog-custom-accent') || '#F97316'
+  })
+  const appearanceSaveRevision = useRef(0)
+
+  useEffect(() => {
+    if (!isInitialLoadComplete) return
+
+    const appearance = { theme, mode, customAccent }
+
+    if (preferenceRemoteHydrating.current) {
+      appearanceSaveBaseline.current = appearance
+      preferenceRemoteHydrating.current = false
+      return
+    }
+
+    if (appearanceMatches(appearance, appearanceSaveBaseline.current)) {
+      appearanceWritePending.current = false
+      appearanceConflict.current = false
+      return
+    }
+
+    if (appearanceConflict.current) {
+      // A subsequent user edit permits a new save attempt.
+      if (appearanceMatches(appearance, appearanceConflictSelection.current)) return
+      appearanceConflict.current = false
+    }
+
+    appearanceWritePending.current = true
+    const revision = ++appearanceSaveRevision.current
+
+    const timer = setTimeout(async () => {
+      if (revision !== appearanceSaveRevision.current || isOfflineMode()) return
+
+      try {
+        if (revision !== appearanceSaveRevision.current) return
+
+        const result = await api.preferences.updateAppearance({
+          ...appearance,
+          previousAppearance: {
+            theme: appearanceSaveBaseline.current.theme,
+            mode: appearanceSaveBaseline.current.mode,
+            customAccent: appearanceSaveBaseline.current.customAccent
+          }
+        })
+
+        if (revision !== appearanceSaveRevision.current) return
+
+        preferenceSyncVersion.current = result.syncVersion ?? preferenceSyncVersion.current
+        appearanceSaveBaseline.current = appearance
+        appearanceWritePending.current = false
+      } catch (error) {
+        if (revision !== appearanceSaveRevision.current) return
+        if (error?.status === 409) {
+          appearanceConflict.current = true
+          appearanceConflictSelection.current = appearance
+          appearanceWritePending.current = false
+          console.warn('Appearance changed on another device; local selection preserved.')
+
+          try {
+            const remote = (await api.preferences.get()).preferences
+            if (remote && revision === appearanceSaveRevision.current) {
+              appearanceSaveBaseline.current = {
+                theme: remote.theme,
+                mode: remote.mode,
+                customAccent: remote.customAccent
+              }
+              preferenceSyncVersion.current =
+                remote.syncVersion ?? preferenceSyncVersion.current
+            }
+          } catch (refreshError) {
+            console.warn('Appearance conflict refresh failed:', refreshError)
+          }
+        } else {
+          console.warn('Appearance save failed:', error)
+        }
+      }
+    }, 600)
+
+    return () => clearTimeout(timer)
+  }, [theme, mode, customAccent, isInitialLoadComplete, syncRetry])
+
+  // Retry pending preference saves when connectivity returns.
+  useEffect(() => {
+    const retryPreferences = () => {
+      const retryFullPreferences =
+        preferenceWritePending.current && !preferenceConflict.current
+      const retryAppearance =
+        appearanceWritePending.current && !appearanceConflict.current
+
+      if (retryFullPreferences || retryAppearance) {
+        setSyncRetry(value => value + 1)
+      }
+    }
+    window.addEventListener('online', retryPreferences)
+    return () => window.removeEventListener('online', retryPreferences)
+  }, [])
+
+  // Compare appearance values without treating unrelated planner changes
+  // as appearance changes.
+  const appearanceMatches = (a, b) =>
+    a?.theme === b?.theme &&
+    a?.mode === b?.mode &&
+    a?.customAccent === b?.customAccent
+
+  // Read remote appearance preferences without applying them yet.
+  const checkRemoteAppearance = async () => {
+    if (!isInitialLoadComplete || isOfflineMode() ||
+        preferencePollBusy.current ||
+        appearanceWritePending.current || appearanceConflict.current) return
+
+    preferencePollBusy.current = true
+    const revisionAtStart = preferenceSaveRevision.current
+    const appearanceAtStart = { ...currentAppearance.current }
+    try {
+      const response = await api.preferences.get()
+      if (appearanceWritePending.current ||
+          appearanceConflict.current) return
+      const remote = response?.preferences
+      if (!remote) return
+
+      const localAppearance = currentAppearance.current
+      if (!appearanceMatches(appearanceAtStart, localAppearance)) return
+      if (!appearanceMatches(localAppearance, appearanceSaveBaseline.current)) return
+      if (!appearanceMatches(remote, localAppearance)) {
+        // Confirm the remote appearance before updating local React state.
+        appearanceSaveBaseline.current = {
+          theme: remote.theme,
+          mode: remote.mode,
+          customAccent: remote.customAccent
+        }
+        preferenceRemoteHydrating.current = true
+        setTheme(remote.theme)
+        setMode(remote.mode)
+        setCustomAccent(remote.customAccent)
+      }
+
+      // Keep the latest server version for subsequent local saves.
+      preferenceSyncVersion.current = remote.syncVersion ?? preferenceSyncVersion.current
+    } catch (error) {
+      console.warn('Appearance sync check failed:', error)
+    } finally {
+      preferencePollBusy.current = false
+    }
+  }
 
   // Read the account's latest plans when this device becomes active, without
   // overwriting local edits that have not yet been confirmed by the server.
@@ -921,6 +1445,7 @@ function App({ user, initialServerData, onRefresh, onLogout, onChangeServer }) {
     if (isOfflineMode() || plannerReconcileBusy.current || !isInitialLoadComplete) return
     plannerReconcileBusy.current = true
     const revisionAtStart = plannerLocalChangeRevision.current
+    const preferenceVersionAtStart = preferenceSyncVersion.current
     if (!plannerHasConfirmedSync.current || revisionAtStart > plannerConfirmedRevision.current) setPlannerSyncStatus('saving')
     try {
       const local = readLocalPlannedMeals()
@@ -938,8 +1463,11 @@ function App({ user, initialServerData, onRefresh, onLogout, onChangeServer }) {
       if (!valid.filter(item => !deleted.has(String(item.id))).every(item => serverPlans.some(saved => saved && String(saved.id) === String(item.id))) || serverPlans.some(item => item && deleted.has(String(item.id)))) {
         throw new Error('Server did not confirm every local planned meal')
       }
-      preferenceSyncVersion.current = remote?.syncVersion ?? preferenceSyncVersion.current
-      preferenceConflict.current = false
+      // A preference save may have completed while this merge was in flight.
+      // Do not replace its version with an older planner response.
+      if (preferenceSyncVersion.current === preferenceVersionAtStart) {
+        preferenceSyncVersion.current = remote?.syncVersion ?? preferenceSyncVersion.current
+      }
       if (revisionAtStart !== plannerLocalChangeRevision.current) return
       if (JSON.stringify(combined) !== JSON.stringify(local)) {
         remotePlansHydrating.current = true
@@ -967,12 +1495,20 @@ function App({ user, initialServerData, onRefresh, onLogout, onChangeServer }) {
     }
   }
   useEffect(() => {
-    const onActive = () => { if (document.visibilityState === 'visible') refreshAccountPlans() }
+    const onActive = () => {
+      if (document.visibilityState === 'visible') {
+        refreshAccountPlans()
+        checkRemoteAppearance()
+      }
+    }
     window.addEventListener('focus', onActive)
     window.addEventListener('online', onActive)
     document.addEventListener('visibilitychange', onActive)
     const interval = setInterval(() => {
-      if (document.visibilityState === 'visible') refreshAccountPlans()
+      if (document.visibilityState === 'visible') {
+        refreshAccountPlans()
+        checkRemoteAppearance()
+      }
     }, 5000)
     onActive()
     return () => {
@@ -983,8 +1519,7 @@ function App({ user, initialServerData, onRefresh, onLogout, onChangeServer }) {
     }
   }, [user?.id, plannedMeals, isInitialLoadComplete, syncRetry])
   useEffect(() => {
-    const available = user?.role === 'admin' ? [...tabDefaults, 'admin'] : tabDefaults
-    const normalized = [...tabOrder.filter(tab => available.includes(tab)), ...available.filter(tab => !tabOrder.includes(tab))]
+    const normalized = normalizeTabOrder(tabOrder)
     if (normalized.join('|') !== tabOrder.join('|')) setTabOrder(normalized)
     localStorage.setItem('nutrilog-tab-order-' + (user?.id || 'default'), JSON.stringify(normalized))
   }, [tabOrder, user?.id, user?.role])
@@ -1036,6 +1571,11 @@ function App({ user, initialServerData, onRefresh, onLogout, onChangeServer }) {
       const drag = tabDragRef.current
       if (!drag || drag.tabId !== draggingTab) return
 
+      const moved = Math.hypot(
+        event.clientX - drag.startX,
+        event.clientY - drag.startY
+      ) >= 6
+
       const tabs = [...document.querySelectorAll('.tab-navigation .tab-btn[data-tab-id]')]
         .filter(tab => tab.dataset.tabId !== drag.tabId)
 
@@ -1050,7 +1590,7 @@ function App({ user, initialServerData, onRefresh, onLogout, onChangeServer }) {
         }
       }
 
-      if (target && closest < Math.max(target.offsetWidth, target.offsetHeight) * 0.9) {
+      if (moved && target && closest < Math.max(target.offsetWidth, target.offsetHeight) * 0.9) {
         const targetId = target.dataset.tabId
         setTabOrder(prev => {
           const next = [...prev]
@@ -1108,7 +1648,19 @@ function App({ user, initialServerData, onRefresh, onLogout, onChangeServer }) {
       if (!navigator.onLine || !active) return
       try {
         const summary = await pendingOperations.replay(user.id, api)
-        if (!active || !summary.results?.length) return
+        if (!active) return
+        if (summary.blocked) {
+          setSavedMeals(previous =>
+            pendingOperations.overlay(user.id, 'meals', previous)
+          )
+          setSavedFoods(previous =>
+            pendingOperations.overlay(user.id, 'foods', previous)
+          )
+          setLogEntries(previous =>
+            pendingOperations.overlay(user.id, 'log-entries', previous)
+          )
+        }
+        if (!summary.results?.length) return
         const reconcile = (previous, resource) => {
           let next = previous
           for (const result of summary.results) {
@@ -1118,11 +1670,19 @@ function App({ user, initialServerData, onRefresh, onLogout, onChangeServer }) {
             else if (result.item) {
               // API receipts use database snake_case fields. Normalize before
               // inserting them into the same UI state as server snapshots.
-              const normalized = normalizeServerData(resource === 'foods'
-                ? { foods: [result.item] }
-                : { meals: [result.item] })
+              const normalized = normalizeServerData(
+                resource === 'foods'
+                  ? { foods: [result.item] }
+                  : resource === 'meals'
+                    ? { meals: [result.item] }
+                    : { logs: [result.item] }
+              )
               const resolved = {
-                ...(resource === 'foods' ? normalized.savedFoods[0] : normalized.savedMeals[0]),
+                ...(resource === 'foods'
+                  ? normalized.savedFoods[0]
+                  : resource === 'meals'
+                    ? normalized.savedMeals[0]
+                    : normalized.logEntries[0]),
                 pendingSync: false
               }
               // A background refresh may already have inserted the permanent
@@ -1141,6 +1701,7 @@ function App({ user, initialServerData, onRefresh, onLogout, onChangeServer }) {
         }
         setSavedFoods(previous => reconcile(previous, 'foods'))
         setSavedMeals(previous => reconcile(previous, 'meals'))
+        setLogEntries(previous => reconcile(previous, 'log-entries'))
         // Refresh the complete snapshot after the local IDs have been resolved.
         if (typeof onRefresh === 'function') await onRefresh()
       } catch (error) {
@@ -1158,6 +1719,62 @@ function App({ user, initialServerData, onRefresh, onLogout, onChangeServer }) {
     }
   }, [user?.id, onRefresh])
 
+  // Refresh server-backed Saved Meals without rehydrating unrelated app data.
+  useEffect(() => {
+    if (!user?.id || !isInitialLoadComplete || isOfflineMode()) return
+
+    let active = true
+    let busy = false
+
+    const refreshRemoteSavedMeals = async () => {
+      if (!active || busy || !navigator.onLine ||
+          document.visibilityState !== 'visible') return
+
+      busy = true
+      try {
+        const response = await api.meals.list()
+        if (!active || !Array.isArray(response?.items)) return
+
+        const normalized = normalizeServerData({
+          meals: response.items
+        }).savedMeals
+
+        const visible = pendingOperations.overlay(
+          user.id, 'meals', normalized
+        )
+
+        if (!active) return
+
+        setSavedMeals(previous =>
+          JSON.stringify(previous) === JSON.stringify(visible)
+            ? previous
+            : visible
+        )
+      } catch (error) {
+        if (active) console.warn('Saved Meals background sync failed:', error)
+      } finally {
+        busy = false
+      }
+    }
+
+    const onActive = () => { void refreshRemoteSavedMeals() }
+
+    window.addEventListener('focus', onActive)
+    window.addEventListener('online', onActive)
+    document.addEventListener('visibilitychange', onActive)
+
+    const interval = setInterval(onActive, 5000)
+    onActive()
+
+    return () => {
+      active = false
+      window.removeEventListener('focus', onActive)
+      window.removeEventListener('online', onActive)
+      document.removeEventListener('visibilitychange', onActive)
+      clearInterval(interval)
+    }
+  }, [user?.id, isInitialLoadComplete])
+
   // Load data through the application storage service.
   useEffect(() => {
     const local = storage.load()
@@ -1166,19 +1783,22 @@ function App({ user, initialServerData, onRefresh, onLogout, onChangeServer }) {
     // Never apply another account's queue to this account's records.
     let visibleFoods = data.savedFoods
     let visibleMeals = data.savedMeals
+    let visibleLogs = data.logEntries
     if (user?.id && !isOfflineMode()) {
       try {
         visibleFoods = pendingOperations.overlay(user.id, 'foods', visibleFoods)
         visibleMeals = pendingOperations.overlay(user.id, 'meals', visibleMeals)
+        visibleLogs = pendingOperations.overlay(user.id, 'log-entries', visibleLogs)
       } catch (error) {
         console.error('[NutriLog sync] Pending edits could not be loaded; preserving cached view', error)
         visibleFoods = local.savedFoods
         visibleMeals = local.savedMeals
+        visibleLogs = local.logEntries
       }
     }
     setSavedFoods(visibleFoods)
     setSavedMeals(visibleMeals)
-    setLogEntries(data.logEntries)
+    setLogEntries(visibleLogs)
     const goals = data.macroGoals || local.macroGoals
     const calories = Number(goals?.calories || local.dailyGoal || 2000)
     setGoalInput(previous =>
@@ -1221,7 +1841,8 @@ function App({ user, initialServerData, onRefresh, onLogout, onChangeServer }) {
         if (disposed || trackerLogWrites.current || revision !== trackerLogRevision.current ||
             !Array.isArray(response.items)) return
         const remote = normalizeServerData({ logs: response.items }).logEntries
-        setLogEntries(current => JSON.stringify(current) === JSON.stringify(remote) ? current : remote)
+        const visible = pendingOperations.overlay(user.id, 'log-entries', remote)
+        setLogEntries(current => JSON.stringify(current) === JSON.stringify(visible) ? current : visible)
       } catch (error) {
         console.warn('[NutriLog] Tracker log refresh failed:', error)
       } finally {
@@ -1559,7 +2180,202 @@ function App({ user, initialServerData, onRefresh, onLogout, onChangeServer }) {
     }
   }
 
+  const handleReviewMealConflict = async (meal) => {
+    if (!user?.id || !meal.syncConflict || mealConflictLoading) return
+
+    setMealConflictLoading(true)
+    setMealConflictError('')
+    setMealConflictReview(null)
+
+    try {
+      const operation = pendingOperations.list(user.id).find(op =>
+        op.resource === 'meals' &&
+        op.status === 'conflict' &&
+        String(op.recordId) === String(meal.id)
+      )
+
+      if (!operation) {
+        throw new Error('The conflicting local operation could not be found.')
+      }
+
+      const response = await api.meals.list()
+      if (!Array.isArray(response?.items)) {
+        throw new Error('Unable to retrieve the current server meals.')
+      }
+
+      const serverMeal = normalizeServerData({
+        meals: response.items.filter(item =>
+          String(item.id) === String(meal.id)
+        )
+      }).savedMeals[0] || null
+
+      setMealConflictReview({
+        operationId: operation.id,
+        recordId: meal.id,
+        method: operation.method,
+        localMeal: operation.method === 'DELETE'
+          ? null
+          : { ...meal, ...operation.payload },
+        serverMeal
+      })
+    } catch (error) {
+      setMealConflictError(error.message || 'Unable to review this conflict.')
+    } finally {
+      setMealConflictLoading(false)
+    }
+  }
+
+  const handleKeepServerMeal = async () => {
+    const review = mealConflictReview
+    if (!review || !user?.id || mealConflictLoading) return
+
+    if (!window.confirm(
+      'Discard your unsynchronized changes to this meal and keep the current server version? This cannot be undone.'
+    )) return
+
+    setMealConflictLoading(true)
+    setMealConflictError('')
+
+    try {
+      // Fetch the latest server state before discarding local changes.
+      const response = await api.meals.list()
+      if (!Array.isArray(response?.items)) {
+        throw new Error('Could not verify the current server meals.')
+      }
+
+      const normalized = normalizeServerData({ meals: response.items }).savedMeals
+      const currentServerMeal = normalized.find(
+        meal => String(meal.id) === String(review.recordId)
+      )
+
+      if (!currentServerMeal) {
+        throw new Error('The server meal no longer exists. Review the conflict again.')
+      }
+
+      if (String(currentServerMeal.updatedAt) !==
+          String(review.serverMeal?.updatedAt)) {
+        throw new Error('The server meal changed since your review. Close and reopen the review before deciding.')
+      }
+
+      pendingOperations.dismissReviewedConflict(
+        user.id, review.operationId, review.recordId
+      )
+
+      setSavedMeals(
+        pendingOperations.overlay(user.id, 'meals', normalized)
+      )
+      setMealConflictReview(null)
+    } catch (error) {
+      setMealConflictError(
+        error.message || 'Unable to keep the server version.'
+      )
+    } finally {
+      setMealConflictLoading(false)
+    }
+  }
+
+  const handleKeepLocalMeal = async () => {
+    const review = mealConflictReview
+    if (!review || !user?.id || mealConflictLoading) return
+
+    if (!review.serverMeal || review.method !== 'PUT') {
+      setMealConflictError('This conflict cannot be resolved with an automatic update.')
+      return
+    }
+
+    if (!window.confirm(
+      'Replace the current server meal with your saved device changes? This will overwrite the reviewed server version.'
+    )) return
+
+    setMealConflictLoading(true)
+    setMealConflictError('')
+
+    try {
+      const operation = pendingOperations.list(user.id).find(
+        op => op.id === review.operationId
+      )
+
+      if (!operation ||
+          operation.status !== 'conflict' ||
+          operation.resource !== 'meals' ||
+          operation.method !== 'PUT' ||
+          String(operation.recordId) !== String(review.recordId)) {
+        throw new Error('The local conflict changed. Review it again.')
+      }
+
+      const response = await api.meals.list()
+      if (!Array.isArray(response?.items)) {
+        throw new Error('Could not verify the latest server meals.')
+      }
+
+      const normalized = normalizeServerData({ meals: response.items }).savedMeals
+      const currentServerMeal = normalized.find(
+        meal => String(meal.id) === String(review.recordId)
+      )
+
+      if (!currentServerMeal) {
+        throw new Error('The server meal was deleted. Automatic replacement is unavailable.')
+      }
+
+      const retry = operation.resolutionRetry
+
+      if (!retry &&
+          String(currentServerMeal.updatedAt) !== String(review.serverMeal.updatedAt)) {
+        throw new Error('The server meal changed since your review. Reopen the review before deciding.')
+      }
+
+      // A prepared retry may already have succeeded despite a lost response.
+      // Reuse its original operation ID; the backend receipt determines whether
+      // it was previously committed. Never silently prepare a newer write.
+      if (retry && (!retry.id || !retry.baseVersion || !retry.payload)) {
+        throw new Error('The saved retry is incomplete. Preserve the conflict for manual recovery.')
+      }
+
+      const prepared = pendingOperations.prepareConflictRetry(
+        user.id,
+        review.operationId,
+        retry?.baseVersion || currentServerMeal.updatedAt
+      )
+
+      const result = await api.meals.update(
+        review.recordId,
+        prepared.payload,
+        {
+          baseVersion: prepared.baseVersion,
+          operationId: prepared.id
+        }
+      )
+
+      if (!result?.item || String(result.item.id) !== String(review.recordId)) {
+        throw new Error('Server confirmation was incomplete. The retry has been preserved.')
+      }
+
+      pendingOperations.acknowledge(user.id, review.operationId)
+
+      const updatedMeal = normalizeServerData({
+        meals: [result.item]
+      }).savedMeals[0]
+
+      const updated = normalized
+        .filter(meal => String(meal.id) !== String(review.recordId))
+        .concat(updatedMeal)
+
+      setSavedMeals(pendingOperations.overlay(user.id, 'meals', updated))
+      setMealConflictReview(null)
+    } catch (error) {
+      setMealConflictError(
+        error.message || 'Unable to complete the resolution. Your changes remain preserved.'
+      )
+    } finally {
+      setMealConflictLoading(false)
+    }
+  }
+
   const handleEditMeal = (meal) => {
+    if (meal.syncConflict || meal.pendingSync) {
+      alert('This meal has unsynchronized changes. Wait for synchronization or resolve the conflict before editing.')
+      return
+    }
     setEditingMealId(meal.id)
     setMealFormData({
       name: meal.name,
@@ -1569,6 +2385,11 @@ function App({ user, initialServerData, onRefresh, onLogout, onChangeServer }) {
   }
 
   const handleDeleteMeal = async (id) => {
+    const target = savedMeals.find(meal => String(meal.id) === String(id))
+    if (target?.syncConflict || target?.pendingSync) {
+      alert('This meal has unsynchronized changes. Resolve the conflict before deleting.')
+      return
+    }
     let pendingWrite = null
     try {
       if (user?.id && !isOfflineMode()) {
@@ -1639,20 +2460,46 @@ function App({ user, initialServerData, onRefresh, onLogout, onChangeServer }) {
   }
 
   const createLogEntry = async (entry) => {
-    const saved = user ? (await trackedLogWrite(() => api.logs.create(entry))).item : null
-    return saved ? {
-      id: saved.id,
-      type: saved.entry_type,
-      name: saved.name,
-      calories: Number(saved.calories),
-      protein: Number(saved.protein),
-      carbs: Number(saved.carbs),
-      fat: Number(saved.fat),
-      fiber: Number(saved.fiber),
-      foods: Array.isArray(saved.foods) ? saved.foods : [],
-      quantity: Number(saved.quantity || entry.quantity || 1),
-      timestamp: saved.consumed_at,
-    } : { ...entry, id: Date.now() }
+    let pendingCreate = null
+
+    if (user?.id && !isOfflineMode()) {
+      pendingCreate = pendingOperations.enqueue(user.id, {
+        resource: 'log-entries',
+        method: 'POST',
+        payload: entry
+      })
+    }
+
+    try {
+      const saved = user
+        ? (await trackedLogWrite(() => api.logs.create(
+            entry,
+            pendingCreate ? { operationId: pendingCreate.id } : {}
+          ))).item
+        : null
+
+      if (pendingCreate) pendingOperations.acknowledge(user.id, pendingCreate.id)
+
+      return saved
+        ? normalizeLogWriteResponse(saved, entry)
+        : { ...entry, id: Date.now() }
+    } catch (error) {
+      if (pendingCreate && (error.isNetworkError || error.status >= 500)) {
+        return {
+          ...entry,
+          id: 'pending:' + pendingCreate.id,
+          pendingSync: true
+        }
+      }
+
+      if (pendingCreate && error.status === 409) {
+        pendingOperations.markConflict(user.id, pendingCreate.id, error.message)
+      } else if (pendingCreate && error.status >= 400 && error.status < 500) {
+        pendingOperations.acknowledge(user.id, pendingCreate.id)
+      }
+
+      throw error
+    }
   }
 
   const handleQuickLog = async (e) => {
@@ -1729,6 +2576,335 @@ function App({ user, initialServerData, onRefresh, onLogout, onChangeServer }) {
     }
   }
 
+  const saveTrackedLogUpdate = async (entry, updated) => {
+    if (entry?.syncConflict || entry?.pendingSync) {
+      throw new Error(
+        'This Tracker entry has unsynchronized changes. Resolve or synchronize them before editing.'
+      )
+    }
+
+    if (user?.id && isOfflineMode()) {
+      throw new Error(
+        'Tracker editing requires synchronization. Reconnect and try again.'
+      )
+    }
+
+    let pendingWrite = null
+
+    if (user?.id && !isOfflineMode()) {
+      pendingWrite = pendingOperations.enqueue(user.id, {
+        resource: 'log-entries',
+        method: 'PUT',
+        recordId: entry.id,
+        baseVersion: entry.updatedAt || entry.updated_at || null,
+        payload: updated
+      })
+    }
+
+    try {
+      const saved = user
+        ? (await trackedLogWrite(() => api.logs.update(
+            entry.id,
+            updated,
+            pendingWrite
+              ? { operationId: pendingWrite.id, baseVersion: pendingWrite.baseVersion }
+              : {}
+          ))).item
+        : null
+
+      if (pendingWrite) {
+        if (!saved ||
+            String(saved.id) !== String(entry.id) ||
+            !(saved.updated_at || saved.updatedAt)) {
+          const confirmationError = new Error(
+            'Server confirmation incomplete. Tracker operation preserved for recovery.'
+          )
+          confirmationError.isNetworkError = true
+          throw confirmationError
+        }
+
+        pendingOperations.acknowledge(user.id, pendingWrite.id)
+      }
+
+      return saved ? normalizeLogWriteResponse(saved, updated) : updated
+    } catch (error) {
+      if (pendingWrite && error.status === 409) {
+        pendingOperations.markConflict(user.id, pendingWrite.id, error.message)
+        setLogEntries(prev => pendingOperations.overlay(user.id, 'log-entries', prev))
+      } else if (pendingWrite && (error.isNetworkError || error.status === 408 || error.status === 429 || error.status >= 500)) {
+        setLogEntries(prev => pendingOperations.overlay(user.id, 'log-entries', prev))
+        alert('Tracker changes saved on this device and pending synchronization.')
+        return null
+      } else if (pendingWrite && error.status >= 400 && error.status < 500) {
+        pendingOperations.markConflict(user.id, pendingWrite.id, error.message)
+        setLogEntries(prev => pendingOperations.overlay(user.id, 'log-entries', prev))
+      }
+      throw error
+    }
+  }
+
+  const handleReviewTrackerConflict = async entry => {
+    if (!user?.id || !entry.syncConflict || trackerConflictLoading) return
+
+    setTrackerConflictLoading(true)
+    setTrackerConflictError('')
+    setTrackerConflictReview(null)
+
+    try {
+      const operation = pendingOperations.list(user.id).find(op =>
+        op.resource === 'log-entries' &&
+        op.status === 'conflict' &&
+        String(op.recordId) === String(entry.id)
+      )
+
+      if (!operation) {
+        throw new Error('The conflicting Tracker operation could not be found.')
+      }
+
+      const response = await api.logs.list()
+      if (!Array.isArray(response?.items)) {
+        throw new Error('Unable to retrieve current server Tracker entries.')
+      }
+
+      const serverEntry = normalizeServerData({
+        logs: response.items.filter(item =>
+          String(item.id) === String(entry.id)
+        )
+      }).logEntries[0] || null
+
+      setTrackerConflictReview({
+        operationId: operation.id,
+        recordId: entry.id,
+        method: operation.method,
+        localEntry: operation.method === 'DELETE'
+          ? null
+          : { ...entry, ...operation.payload },
+        serverEntry
+      })
+    } catch (error) {
+      setTrackerConflictError(error.message || 'Unable to review this conflict.')
+    } finally {
+      setTrackerConflictLoading(false)
+    }
+  }
+
+  const handleKeepServerTracker = async () => {
+    const review = trackerConflictReview
+    if (!review || !user?.id || trackerConflictLoading) return
+
+    if (!window.confirm(
+      'Discard your unsynchronized Tracker changes and keep the server version? This cannot be undone.'
+    )) return
+
+    setTrackerConflictLoading(true)
+    setTrackerConflictError('')
+
+    try {
+      const response = await api.logs.list()
+      if (!Array.isArray(response?.items)) {
+        throw new Error('Could not verify current server Tracker entries.')
+      }
+
+      const normalized = normalizeServerData({ logs: response.items }).logEntries
+      const current = normalized.find(entry =>
+        String(entry.id) === String(review.recordId)
+      )
+
+      if (Boolean(current) !== Boolean(review.serverEntry)) {
+        throw new Error('The server entry changed since your review. Review it again.')
+      }
+
+      if (current &&
+          (!current.updatedAt ||
+           String(current.updatedAt) !== String(review.serverEntry.updatedAt))) {
+        throw new Error('The server entry changed since your review. Review it again.')
+      }
+
+      pendingOperations.dismissReviewedConflict(
+        user.id, review.operationId, review.recordId
+      )
+
+      setLogEntries(pendingOperations.overlay(user.id, 'log-entries', normalized))
+      setTrackerConflictReview(null)
+      setEditingLogEntry(prev =>
+        prev && String(prev.id) === String(review.recordId) ? null : prev
+      )
+    } catch (error) {
+      setTrackerConflictError(error.message || 'Unable to keep the server version.')
+    } finally {
+      setTrackerConflictLoading(false)
+    }
+  }
+
+  const handleKeepLocalTracker = async () => {
+    const review = trackerConflictReview
+    if (!review || !user?.id || trackerConflictLoading) return
+
+    if (!review.serverEntry || review.method !== 'PUT') {
+      setTrackerConflictError('Automatic recovery is unavailable for this conflict.')
+      return
+    }
+
+    if (!window.confirm(
+      'Replace the reviewed server Tracker entry with your device changes?'
+    )) return
+
+    setTrackerConflictLoading(true)
+    setTrackerConflictError('')
+
+    try {
+      const operation = pendingOperations.list(user.id).find(op =>
+        op.id === review.operationId
+      )
+
+      if (!operation ||
+          operation.status !== 'conflict' ||
+          operation.resource !== 'log-entries' ||
+          operation.method !== 'PUT' ||
+          String(operation.recordId) !== String(review.recordId)) {
+        throw new Error('The local conflict changed. Review it again.')
+      }
+
+      const response = await api.logs.list()
+      if (!Array.isArray(response?.items)) {
+        throw new Error('Could not retrieve current server Tracker entries.')
+      }
+
+      const normalized = normalizeServerData({ logs: response.items }).logEntries
+      const current = normalized.find(entry =>
+        String(entry.id) === String(review.recordId)
+      )
+
+      if (!current?.updatedAt) {
+        throw new Error('The server entry is unavailable or has no version.')
+      }
+
+      const retry = operation.resolutionRetry
+
+      if (!retry &&
+          String(current.updatedAt) !== String(review.serverEntry.updatedAt)) {
+        throw new Error('The server entry changed. Review the conflict again.')
+      }
+
+      if (retry && (!retry.id || !retry.baseVersion || !retry.payload)) {
+        throw new Error('Saved retry is incomplete. Conflict preserved.')
+      }
+
+      const prepared = pendingOperations.prepareConflictRetry(
+        user.id,
+        review.operationId,
+        retry?.baseVersion || current.updatedAt
+      )
+
+      const result = await trackedLogWrite(() => api.logs.update(
+        review.recordId,
+        prepared.payload,
+        {
+          baseVersion: prepared.baseVersion,
+          operationId: prepared.id
+        }
+      ))
+
+      if (!result?.item ||
+          String(result.item.id) !== String(review.recordId) ||
+          !(result.item.updated_at || result.item.updatedAt)) {
+        throw new Error('Server confirmation incomplete. Retry preserved.')
+      }
+
+      pendingOperations.acknowledge(user.id, review.operationId)
+
+      const updatedEntry = normalizeServerData({
+        logs: [result.item]
+      }).logEntries[0]
+
+      const updated = normalized
+        .filter(entry => String(entry.id) !== String(review.recordId))
+        .concat(updatedEntry)
+
+      setLogEntries(pendingOperations.overlay(user.id, 'log-entries', updated))
+      setTrackerConflictReview(null)
+      setEditingLogEntry(prev =>
+        prev && String(prev.id) === String(review.recordId) ? null : prev
+      )
+    } catch (error) {
+      setTrackerConflictError(
+        error.message || 'Recovery failed. Your local changes remain preserved.'
+      )
+    } finally {
+      setTrackerConflictLoading(false)
+    }
+  }
+
+  const trackerConflictPanel = (trackerConflictReview || trackerConflictError) && (
+    <div
+      ref={trackerConflictPanelRef}
+      tabIndex={-1}
+      className="section"
+      role="region"
+      aria-label="Review Tracker conflict"
+      style={{
+        margin: '12px 0',
+        padding: 16,
+        scrollMarginTop: 90
+      }}>
+      <h3>Review Tracker Conflict</h3>
+      {trackerConflictError && <p role="alert">{trackerConflictError}</p>}
+      {trackerConflictReview && (
+        <>
+          <p>Compare both versions before choosing how to resolve this conflict.</p>
+          <div style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))',
+            gap: 12
+          }}>
+            {[
+              { title: 'Your device', entry: trackerConflictReview.localEntry },
+              { title: 'Current server', entry: trackerConflictReview.serverEntry }
+            ].map(version => (
+              <div key={version.title} style={{
+                border: '1px solid var(--border)', borderRadius: 10, padding: 12
+              }}>
+                <h4>{version.title}</h4>
+                {version.entry ? (
+                  <>
+                    <p><strong>{version.entry.name}</strong></p>
+                    <p>{version.entry.calories} kcal | Quantity: {version.entry.quantity}</p>
+                    <p>P: {version.entry.protein}g | C: {version.entry.carbs}g |
+                       F: {version.entry.fat}g | Fiber: {version.entry.fiber || 0}g</p>
+                    <p>{version.entry.timestamp || 'No timestamp'}</p>
+                    {Array.isArray(version.entry.foods) && (
+                      <ul>
+                        {version.entry.foods.map((food, index) => (
+                          <li key={food.id || index}>{food.name} ({food.quantity ?? 1}x)</li>
+                        ))}
+                      </ul>
+                    )}
+                  </>
+                ) : <p>Entry unavailable</p>}
+              </div>
+            ))}
+          </div>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
+            <button type="button" className="btn btn-secondary"
+              disabled={trackerConflictLoading}
+              onClick={handleKeepServerTracker}>Keep Server Version</button>
+            <button type="button" className="btn btn-primary"
+              disabled={trackerConflictLoading ||
+                !trackerConflictReview.serverEntry ||
+                trackerConflictReview.method !== 'PUT'}
+              onClick={handleKeepLocalTracker}>Keep My Changes</button>
+            <button type="button" className="btn btn-secondary"
+              disabled={trackerConflictLoading}
+              onClick={() => {
+                setTrackerConflictReview(null)
+                setTrackerConflictError('')
+              }}>Close</button>
+          </div>
+        </>
+      )}
+    </div>
+  )
+
   const handleUpdateLogQuantity = async (entry, requestedQuantity, originalQuantity = entry.quantity) => {
     const quantity = Number(requestedQuantity)
     if (!Number.isFinite(quantity) || quantity <= 0) { alert('Please enter a valid serving quantity.'); return }
@@ -1736,17 +2912,34 @@ function App({ user, initialServerData, onRefresh, onLogout, onChangeServer }) {
     const scale = quantity / currentQuantity
     const updated = { ...entry, quantity, calories: Number((entry.calories * scale).toFixed(2)), protein: Number((entry.protein * scale).toFixed(2)), carbs: Number((entry.carbs * scale).toFixed(2)), fat: Number((entry.fat * scale).toFixed(2)), fiber: Number(((entry.fiber || 0) * scale).toFixed(2)) }
     try {
-      const saved = user ? (await trackedLogWrite(() => api.logs.update(entry.id, updated))).item : null
-      const next = saved ? { ...updated, id: saved.id, type: saved.entry_type, name: saved.name, calories: Number(saved.calories), protein: Number(saved.protein), carbs: Number(saved.carbs), fat: Number(saved.fat), fiber: Number(saved.fiber), quantity: Number(saved.quantity || quantity), foods: Array.isArray(saved.foods) ? saved.foods : updated.foods, timestamp: saved.consumed_at } : updated
+      const next = await saveTrackedLogUpdate(entry, updated)
+      if (next === null) return
       setLogEntries(prev => prev.map(item => item.id === entry.id ? next : item))
     } catch (error) { alert(error.message) }
   }
 
   const startEditingLogEntry = entry => {
+    if (entry.syncConflict || entry.pendingSync) {
+      alert('This Tracker entry has unsynchronized changes. Resolve or synchronize them before editing.')
+      return
+    }
+
     const date = new Date(entry.timestamp)
     const pad = n => String(n).padStart(2, '0')
     const localTime = Number.isNaN(date.getTime()) ? '' : [date.getFullYear(), pad(date.getMonth() + 1), pad(date.getDate())].join('-') + 'T' + pad(date.getHours()) + ':' + pad(date.getMinutes())
-    setEditingLogEntry({ ...entry, localTime, quantity: String(entry.quantity || 1) })
+    setEditingLogEntry({
+      ...entry,
+      localTime,
+      quantity: String(entry.quantity || 1),
+      servingBaseline: {
+        quantity: Number(entry.quantity) > 0 ? Number(entry.quantity) : 1,
+        nutrition: Object.fromEntries(
+          ['calories', 'protein', 'carbs', 'fat', 'fiber'].map(
+            key => [key, Number(entry[key]) || 0]
+          )
+        )
+      }
+    })
   }
 
   const saveEditingLogEntry = async () => {
@@ -1764,13 +2957,39 @@ function App({ user, initialServerData, onRefresh, onLogout, onChangeServer }) {
       if (!Number.isFinite(value) || value < 0) { alert('Nutrition values must be valid nonnegative numbers.'); return }
       nutrition[field] = Number(value.toFixed(2))
     }
-    const updated = { ...entry, ...nutrition, name: entry.name.trim(), quantity, timestamp: timestamp.toISOString() }
+    const { servingBaseline, localTime, ...persistedEntry } = entry
+    const updated = {
+      ...persistedEntry,
+      ...nutrition,
+      name: entry.name.trim(),
+      quantity,
+      timestamp: timestamp.toISOString()
+    }
     try {
-      const saved = user ? (await trackedLogWrite(() => api.logs.update(entry.id, updated))).item : null
-      const next = saved ? { ...updated, name: saved.name, calories: Number(saved.calories), protein: Number(saved.protein), carbs: Number(saved.carbs), fat: Number(saved.fat), fiber: Number(saved.fiber), quantity: Number(saved.quantity), timestamp: saved.consumed_at } : updated
+      const next = await saveTrackedLogUpdate(entry, updated)
+      if (next === null) return
       setLogEntries(prev => prev.map(item => item.id === entry.id ? next : item))
       setEditingLogEntry(null)
-    } catch (error) { alert(error.message) }
+    } catch (error) {
+      if (error.status === 409 && user?.id) {
+        const operation = pendingOperations.list(user.id).find(op =>
+          op.resource === 'log-entries' &&
+          op.status === 'conflict' &&
+          String(op.recordId) === String(entry.id)
+        )
+
+        if (operation) {
+          setEditingLogEntry(null)
+          alert(
+            'Changes saved on this device, but a synchronization conflict needs review. ' +
+            'Select Review Conflict beside the affected food entry to compare versions.'
+          )
+          return
+        }
+      }
+
+      alert(error.message)
+    }
   }
 
   const logEntryEditor = editingLogEntry && (
@@ -1781,17 +3000,41 @@ function App({ user, initialServerData, onRefresh, onLogout, onChangeServer }) {
       <div className="form-group"><label>Servings<input type="text" inputMode="decimal" value={editingLogEntry.quantity} onChange={e => {
         const value = e.target.value
         setEditingLogEntry(prev => {
-          const oldQuantity = Number(prev.quantity) || 1
           const newQuantity = Number(value)
-          if (!Number.isFinite(newQuantity) || newQuantity <= 0) return { ...prev, quantity: value }
-          const scale = newQuantity / oldQuantity
-          return { ...prev, quantity: value, ...Object.fromEntries(['calories', 'protein', 'carbs', 'fat', 'fiber'].map(key => [key, Number((Number(prev[key] || 0) * scale).toFixed(2))])) }
+          if (!Number.isFinite(newQuantity) || newQuantity <= 0) {
+            return { ...prev, quantity: value }
+          }
+          const baseline = prev.servingBaseline
+          return {
+            ...prev,
+            quantity: value,
+            ...scaleLoggedNutrition(
+              baseline.nutrition,
+              baseline.quantity,
+              newQuantity
+            )
+          }
         })
       }} /></label></div>
       <div className="meal-totals-grid">
         {['calories', 'protein', 'carbs', 'fat', 'fiber'].map(field => <div className="form-group" key={field}>
           <label>{field.charAt(0).toUpperCase() + field.slice(1)}{field === 'calories' ? ' (kcal)' : ' (g)'}
-            <input type="number" min="0" step="0.01" inputMode="decimal" value={editingLogEntry[field]} onChange={e => setEditingLogEntry(prev => ({ ...prev, [field]: e.target.value }))} />
+            <input type="number" min="0" step="0.01" inputMode="decimal" value={editingLogEntry[field]} onChange={e => setEditingLogEntry(prev => ({
+              ...prev,
+              [field]: e.target.value,
+              servingBaseline: {
+                quantity: Number(prev.quantity) > 0 ? Number(prev.quantity) : 1,
+                nutrition: {
+                  ...prev.servingBaseline.nutrition,
+                  [field]: Number(e.target.value) || 0,
+                  ...Object.fromEntries(
+                    ['calories', 'protein', 'carbs', 'fat', 'fiber']
+                      .filter(key => key !== field)
+                      .map(key => [key, Number(prev[key]) || 0])
+                  )
+                }
+              }
+            }))} />
           </label>
         </div>)}
       </div>
@@ -1809,6 +3052,11 @@ function App({ user, initialServerData, onRefresh, onLogout, onChangeServer }) {
   }
 
   const handleEditLoggedMeal = entry => {
+    if (entry.syncConflict || entry.pendingSync) {
+      alert('This Tracker entry has unsynchronized changes. Resolve or synchronize them before editing.')
+      return
+    }
+
     if (entry.type !== 'meal') return
     setExpandedLogEntryId(entry.id)
     setEditingLogEntry(null)
@@ -1896,22 +3144,12 @@ function App({ user, initialServerData, onRefresh, onLogout, onChangeServer }) {
     }
 
     try {
-      const saved = user ? (await trackedLogWrite(() => api.logs.update(editingLogMeal.id, updated))).item : null
-      const next = saved ? {
-        ...updated,
-        id: saved.id,
-        type: saved.entry_type,
-        name: saved.name,
-        calories: Number(saved.calories),
-        protein: Number(saved.protein),
-        carbs: Number(saved.carbs),
-        fat: Number(saved.fat),
-        fiber: Number(saved.fiber),
-        quantity: Number(saved.quantity || mealQuantity),
-        foods: Array.isArray(saved.foods) ? saved.foods : foods,
-        timestamp: saved.consumed_at
-      } : updated
-
+      const next = await saveTrackedLogUpdate(editingLogMeal, updated)
+      if (next === null) {
+        setEditingLogMeal(null)
+        setExpandedLogEntryId(null)
+        return
+      }
       setLogEntries(prev => prev.map(item => item.id === editingLogMeal.id ? next : item))
       setEditingLogMeal(null)
       setExpandedLogEntryId(null)
@@ -1921,14 +3159,80 @@ function App({ user, initialServerData, onRefresh, onLogout, onChangeServer }) {
   }
 
   const handleDeleteLogEntry = async (id) => {
+    const entry = logEntries.find(item => String(item.id) === String(id))
+    if (!entry) {
+      alert('Tracker entry not found. Refresh and try again.')
+      return
+    }
+
+    if (entry.syncConflict || entry.pendingSync) {
+      alert('This Tracker entry has unsynchronized changes. Resolve or synchronize them before deleting.')
+      return
+    }
+
+    let pendingDelete = null
+
     try {
-      if (user) await trackedLogWrite(() => api.logs.remove(id))
-      setLogEntries(prev => prev.filter(entry => entry.id !== id))
-      if (expandedLogEntryId === id) {
+      if (user) {
+        if (isOfflineMode()) {
+          alert('Deletion requires synchronization. Try again when online.')
+          return
+        }
+
+        pendingDelete = pendingOperations.enqueue(user.id, {
+          resource: 'log-entries',
+          method: 'DELETE',
+          recordId: id,
+          baseVersion: entry.updatedAt || entry.updated_at || null
+        })
+
+        const deletionResult = await trackedLogWrite(() => api.logs.remove(id, {
+          operationId: pendingDelete.id,
+          baseVersion: pendingDelete.baseVersion
+        }))
+
+        if (deletionResult?.ok !== true) {
+          const confirmationError = new Error(
+            'Deletion confirmation incomplete. Operation preserved for retry.'
+          )
+          confirmationError.isNetworkError = true
+          throw confirmationError
+        }
+
+        pendingOperations.acknowledge(user.id, pendingDelete.id)
+      }
+
+      setLogEntries(prev => prev.filter(item => String(item.id) !== String(id)))
+
+      if (String(expandedLogEntryId) === String(id)) {
         setExpandedLogEntryId(null)
         setEditingLogMeal(null)
       }
-    } catch (error) { alert(error.message) }
+    } catch (error) {
+      if (pendingDelete && error.status === 409) {
+        pendingOperations.markConflict(user.id, pendingDelete.id, error.message)
+        setLogEntries(prev =>
+          pendingOperations.overlay(user.id, 'log-entries', prev)
+        )
+        alert('Deletion conflict detected. Review the Tracker conflict.')
+      } else if (pendingDelete &&
+        (error.isNetworkError || error.status === 408 ||
+         error.status === 429 || error.status >= 500)) {
+        setLogEntries(prev =>
+          pendingOperations.overlay(user.id, 'log-entries', prev)
+        )
+        alert('Deletion saved locally and pending synchronization.')
+      } else if (pendingDelete &&
+                 error.status >= 400 && error.status < 500) {
+        pendingOperations.markConflict(user.id, pendingDelete.id, error.message)
+        setLogEntries(prev =>
+          pendingOperations.overlay(user.id, 'log-entries', prev)
+        )
+        alert('Deletion rejected by server. Review the Tracker conflict.')
+      } else {
+        alert(error.message || 'Unable to delete Tracker entry.')
+      }
+    }
   }
 
   const handleSetGoal = async () => {
@@ -2362,6 +3666,7 @@ function App({ user, initialServerData, onRefresh, onLogout, onChangeServer }) {
 
   const visibleFoods = savedFoods
     .filter(food => String(food.name || '').toLowerCase().includes(foodSearch.trim().toLowerCase()))
+    .filter(food => foodLibraryFilter !== 'favorites' || favoriteFoodIds.includes(String(food.id)))
     .sort((a, b) => {
       if (foodSort === 'az') return String(a.name || '').localeCompare(String(b.name || ''))
       if (foodSort === 'za') return String(b.name || '').localeCompare(String(a.name || ''))
@@ -2448,10 +3753,11 @@ function App({ user, initialServerData, onRefresh, onLogout, onChangeServer }) {
     const month = selected.getUTCMonth()
     const count = new Date(Date.UTC(year, month + 1, 0)).getUTCDate()
     const loggedDates = new Set(logEntries.filter(entry => entry.timestamp).map(entry => zonedDateKey(entry.timestamp)))
+    const scheduledDates = new Set(plannedMeals.filter(item => item && typeof item.date === 'string').map(item => item.date))
     return Array.from({ length: count }, (_, index) => {
       const date = new Date(Date.UTC(year, month, index + 1, 12))
       const key = date.toISOString().slice(0, 10)
-      return { key, day: index + 1, weekday: date.getUTCDay(), logged: loggedDates.has(key) }
+      return { key, day: index + 1, weekday: date.getUTCDay(), logged: loggedDates.has(key), scheduled: scheduledDates.has(key) }
     })
   })()
 
@@ -2598,20 +3904,76 @@ function App({ user, initialServerData, onRefresh, onLogout, onChangeServer }) {
           ))
         }
       />
-      <div className="header">
-        <h1>🥗 NutriLog</h1>
-        <p>Track your nutrition, macros, and daily goals</p>
-        <div className="nutrilog-header-sync">
-          <details className={'nutrilog-sync-compact is-' + visiblePlannerSyncStatus}>
-            <summary aria-label={'Account sync: ' + (visiblePlannerSyncStatus === 'saved' ? 'Synced' : visiblePlannerSyncStatus === 'saving' ? 'Syncing…' : visiblePlannerSyncStatus === 'pending' ? 'Saved locally' : visiblePlannerSyncStatus === 'checking' ? 'Checking sync' : 'Not synced')}>
+        <div className="nutrilog-header-sync nutrilog-global-sync">
+          <details className={'nutrilog-sync-compact is-' + (layoutSyncError ? 'conflict' : visiblePlannerSyncStatus)}>
+            <summary aria-label={'Account sync: ' + (layoutSyncError ? 'Sync conflict, review required' : visiblePlannerSyncStatus === 'saved' ? 'Synced' : visiblePlannerSyncStatus === 'saving' ? 'Syncing…' : visiblePlannerSyncStatus === 'pending' ? 'Saved locally' : visiblePlannerSyncStatus === 'checking' ? 'Checking sync' : 'Not synced')}>
               <RefreshCw size={15} aria-hidden="true" className={visiblePlannerSyncStatus === 'saving' ? 'nutrilog-sync-spinning' : ''} />
-              <span>{visiblePlannerSyncStatus === 'saved' ? 'Synced' : visiblePlannerSyncStatus === 'saving' ? 'Syncing' : visiblePlannerSyncStatus === 'pending' ? 'Syncing…' : 'Sync failed'}</span>
+              <span>{layoutSyncError ? 'Sync conflict' : visiblePlannerSyncStatus === 'saved' ? 'Synced' : visiblePlannerSyncStatus === 'saving' ? 'Syncing' : visiblePlannerSyncStatus === 'pending' ? 'Syncing…' : 'Sync failed'}</span>
             </summary>
             <div className="nutrilog-sync-compact-details" role="status" aria-live="polite">
               <p>{visiblePlannerSyncStatus === 'saved' ? 'Planned meals confirmed with server' :
                 visiblePlannerSyncStatus === 'conflict' ? 'Another device saved newer changes. Review before syncing.' :
                 visiblePlannerSyncStatus === 'error' ? 'Changes are saved on this device only.' :
                 visiblePlannerSyncStatus === 'saving' ? 'Synchronizing planned meals…' : visiblePlannerSyncStatus === 'checking' ? 'Checking account changes…' : 'Changes saved locally; awaiting sync.'}</p>
+              {layoutSyncError && (
+                <p role="alert" className="nutrilog-sync-error-detail">
+                  {layoutSyncError}
+                </p>
+              )}
+              {layoutSyncError && (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={reviewLayoutConflict}
+                  disabled={layoutConflictBusy}
+                >
+                  {layoutConflictBusy ? 'Checking Server…' : 'Review Layout Conflict'}
+                </button>
+              )}
+              {layoutSyncError && layoutConflictReview && (
+                <div className="nutrilog-layout-conflict-review">
+                  <p><strong>Layout comparison</strong></p>
+                  {[
+                    ['Template', 'template'],
+                    ['Columns', 'columns'],
+                    ['Card order', 'order'],
+                    ['Card settings', 'cards'],
+                    ['Time zone', 'timeZone']
+                  ].map(([label, field]) => (
+                    <p key={field}>
+                      <strong>{label}:</strong>{' '}
+                      Device: {JSON.stringify(layoutConflictReview.local.trackerLayout[field] ?? null)}
+                      {' | '}
+                      Server: {JSON.stringify(layoutConflictReview.server.trackerLayout?.[field] ?? null)}
+                    </p>
+                  ))}
+                  <p>
+                    <strong>Tab order:</strong>{' '}
+                    Device: {layoutConflictReview.local.tabOrder.join(', ')}
+                    {' | '}
+                    Server: {(layoutConflictReview.server.tabOrder || []).join(', ')}
+                  </p>
+                  <p>No changes will be applied until you choose a recovery option.</p>
+                  <div className="nutrilog-layout-recovery-actions">
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      onClick={handleUseServerLayout}
+                      disabled={layoutConflictBusy}
+                    >
+                      {layoutConflictBusy ? 'Recovering…' : 'Use Server Layout'}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      onClick={handleKeepMyLayout}
+                      disabled={layoutConflictBusy}
+                    >
+                      {layoutConflictBusy ? 'Recovering…' : 'Keep My Layout'}
+                    </button>
+                  </div>
+                </div>
+              )}
               {plannerSyncError && <p role="alert" className="nutrilog-sync-error-detail">Merge failed: {plannerSyncError}</p>}
               {(visiblePlannerSyncStatus === 'conflict' || visiblePlannerSyncStatus === 'error') && <button type="button" className="btn btn-secondary" onClick={recoverPlannedMeals}>Merge planned meals</button>}
               {visiblePlannerSyncStatus === 'error' && <button type="button" className="btn btn-secondary" onClick={() => setSyncRetry(value => value + 1)}>Retry sync</button>}
@@ -2620,8 +3982,10 @@ function App({ user, initialServerData, onRefresh, onLogout, onChangeServer }) {
         </div>
 
         
+      <div className="header">
+        <div className="nutrilog-brand"><img className="nutrilog-brand-mark" src="/branding/nutrilog-logo.png" alt="NutriLog logo" /><div><h1>NutriLog</h1><p>Track your nutrition, macros, and daily goals</p></div></div>
         {/* Tab Navigation */}
-        <div ref={mobileNavigationRef} className={`tab-navigation ${customizeTabs ? 'tab-navigation-customizing' : ''}`}>
+        <div className={`tab-navigation ${customizeTabs ? 'tab-navigation-customizing' : ''}`}>
           {tabOrder.map(tabId => {
             const Icon = tabIcons[tabId]
             return (
@@ -2629,9 +3993,10 @@ function App({ user, initialServerData, onRefresh, onLogout, onChangeServer }) {
                 key={tabId}
                 type="button"
                 data-tab-id={tabId}
-                className={`tab-btn ${activeTab === tabId ? 'active' : ''} ${['planner', 'tracker', 'foods', 'meals'].includes(tabId) ? 'mobile-primary-tab' : 'mobile-secondary-tab'} ${customizeTabs ? 'tab-customizing' : ''} ${draggingTab === tabId ? 'tab-dragging' : ''}`}
-                onClick={() => !customizeTabs && setActiveTab(tabId)}
+                className={`tab-btn ${activeTab === tabId && !showMobileMore ? 'active' : ''} ${['planner', 'tracker', 'foods', 'meals'].includes(tabId) ? 'mobile-primary-tab' : 'mobile-secondary-tab'} ${customizeTabs ? 'tab-customizing' : ''} ${draggingTab === tabId ? 'tab-dragging' : ''}`}
+                onClick={() => { if (!customizeTabs) { setActiveTab(tabId); setShowMobileMore(false) } }}
                 onPointerDown={event => customizeTabs && beginTabDrag(event, tabId)}
+
                 title={customizeTabs ? `Drag to move ${tabLabels[tabId]}` : tabLabels[tabId]}
               >
                 {customizeTabs && <span className="tab-drag-grip" aria-hidden="true">⠿</span>}
@@ -2642,14 +4007,16 @@ function App({ user, initialServerData, onRefresh, onLogout, onChangeServer }) {
           })}
           <button
             type="button"
-            className="tab-btn mobile-more-toggle"
+            className={`tab-btn mobile-more-toggle ${showMobileMore ? 'active' : ''}`}
             onClick={() => setShowMobileMore(prev => !prev)}
             aria-expanded={showMobileMore}
+            aria-controls="nutrilog-more-menu"
+            aria-label="More navigation options"
           >
             <span aria-hidden="true">☰</span>
             <span>More</span>
           </button>
-          <div className="mobile-secondary-tabs" aria-hidden={!showMobileMore}>
+          <div id="nutrilog-more-menu" className="mobile-secondary-tabs" aria-hidden={!showMobileMore}>
             {tabOrder.filter(tabId => !['planner', 'tracker', 'foods', 'meals'].includes(tabId)).map(tabId => {
               const Icon = tabIcons[tabId]
               return (
@@ -2657,7 +4024,7 @@ function App({ user, initialServerData, onRefresh, onLogout, onChangeServer }) {
                   key={tabId}
                   type="button"
                   className={`tab-btn mobile-secondary-menu-tab ${activeTab === tabId ? 'active' : ''}`}
-                  onClick={() => { setActiveTab(tabId); setShowMobileMore(false) }}
+                  onClick={() => navigateFromMore(tabId)}
                 >
                   <Icon size={18} />
                   {tabLabels[tabId]}
@@ -2685,20 +4052,42 @@ function App({ user, initialServerData, onRefresh, onLogout, onChangeServer }) {
 
         {customizeTabs && (
           <div className="tab-customizer-hint">
-            <span>Drag tabs or use the controls below to change their order</span>
+            <span>Drag tabs to change their order</span>
             <span>Your layout is saved for this account</span>
-            <div className="tab-order-controls">
-              {tabOrder.map((tabId, index) => <div className="tab-order-item" key={tabId}>
-                <span>{tabLabels[tabId]}</span>
-                <button type="button" disabled={index === 0} onClick={() => moveTab(tabId, -1)} aria-label={`Move ${tabLabels[tabId]} earlier`}>↑</button>
-                <button type="button" disabled={index === tabOrder.length - 1} onClick={() => moveTab(tabId, 1)} aria-label={`Move ${tabLabels[tabId]} later`}>↓</button>
-              </div>)}
-            </div>
+            <button type="button" className="btn btn-secondary"
+              onClick={() => setTabOrder(normalizeTabOrder(tabDefaults))}>
+              Reset Layout
+            </button>
+
           </div>
         )}
       </div>
 
-      <div className="main-content">
+      <div className={`main-content ${showMobileMore && !customizeTabs ? 'nutrilog-mobile-more-active' : ''}`}>
+        {showMobileMore && !customizeTabs && (
+          <section className="nutrilog-mobile-more-page" aria-label="More navigation">
+            <h2>More</h2>
+            <div className="nutrilog-mobile-more-links">
+              {tabOrder.filter(tabId => !['planner', 'tracker', 'foods', 'meals'].includes(tabId)).map(tabId => {
+                const Icon = tabIcons[tabId]
+                return (
+                  <button key={tabId} type="button" className="nutrilog-mobile-more-link"
+                    onClick={() => navigateFromMore(tabId)}>
+                    <Icon size={20} aria-hidden="true" />
+                    <span>{tabLabels[tabId]}</span>
+                    <span className="nutrilog-mobile-more-chevron" aria-hidden="true">›</span>
+                  </button>
+                )
+              })}
+              <button type="button" className="nutrilog-mobile-more-link"
+                onClick={() => { setCustomizeTabs(true); setShowMobileMore(false) }}>
+                <Settings size={20} aria-hidden="true" />
+                <span>Arrange Tabs</span>
+                <span className="nutrilog-mobile-more-chevron" aria-hidden="true">›</span>
+              </button>
+            </div>
+          </section>
+        )}
         {activeTab === 'admin' && user?.role === 'admin' && (
           <AdminPanel user={user} />
         )}
@@ -2710,19 +4099,11 @@ function App({ user, initialServerData, onRefresh, onLogout, onChangeServer }) {
               <div>
                 <h2>{showTrackerHistory && trackerHistoryDate !== zonedToday() ? 'Food Log History' : 'Today'}</h2>
                 <p className="nutrilog-tracker-date">{formatHistoryDate(showTrackerHistory ? trackerHistoryDate : zonedToday())}</p>
-                <button type="button" className="btn btn-secondary nutrilog-history-calendar-toggle"
-                  aria-expanded={historyCalendarVisible} onClick={() => {
-                    if (!historyCalendarVisible && !showTrackerHistory) setTrackerHistoryDate(zonedToday())
-                    setHistoryCalendarVisible(!historyCalendarVisible)
-                  }}>
-                  <CalendarDays size={16} /> {historyCalendarVisible ? 'Hide calendar' : 'History calendar'}
-                </button>
               </div>
   
             </div>
 
-            {historyCalendarVisible && (
-              <section className="section nutrilog-history-calendar" aria-label="Food log history calendar">
+            <section className="section nutrilog-history-calendar" aria-label="Food log history calendar">
                 <div className="nutrilog-history-calendar-nav">
                   <button type="button" className="btn btn-secondary" aria-label="Previous month" onClick={() => {
                     const date = new Date(trackerHistoryDate + 'T12:00:00Z')
@@ -2743,16 +4124,15 @@ function App({ user, initialServerData, onRefresh, onLogout, onChangeServer }) {
                       {index === 0 && Array.from({ length: day.weekday }, (_, blank) => <span key={'blank-' + blank} />)}
                       <button type="button" className={'nutrilog-history-day' + (day.key === trackerHistoryDate ? ' selected' : '')}
                         aria-pressed={day.key === trackerHistoryDate}
-                        aria-label={day.key + (day.logged ? ', food logged' : ', no food logged')}
+                        aria-label={day.key + (day.logged ? ', food logged' : ', no food logged') + (day.scheduled ? ', meal scheduled' : '')}
                         onClick={() => { setTrackerHistoryDate(day.key); setShowTrackerHistory(day.key !== zonedToday()) }}>
-                        {day.day}{day.logged && <span className="nutrilog-history-dot" aria-hidden="true" />}
+                        {day.day}<span className="nutrilog-history-day-dots" aria-hidden="true">{day.logged && <span className="nutrilog-history-dot is-consumed" />}{day.scheduled && <span className="nutrilog-history-dot is-scheduled" />}</span>
                       </button>
                     </Fragment>
                   ))}
                 </div>
-                <p className="nutrilog-history-calendar-legend">Dots indicate dates with logged food, not completed days.</p>
+                <p className="nutrilog-history-calendar-legend"><span><span className="nutrilog-history-dot is-consumed" aria-hidden="true" /> Consumed</span><span><span className="nutrilog-history-dot is-scheduled" aria-hidden="true" /> Scheduled</span></p>
               </section>
-            )}
             <section className="nutrilog-daily-overview" aria-label="Daily nutrition overview">
                 <div className="nutrilog-calorie-ring" role="img" aria-label={`Calories: ${Math.round(nutritionProgress(selectedTrackerCalories, macroGoals.calories).percent)}% of daily goal`} style={{ '--daily-progress': `${Math.min(100, nutritionProgress(selectedTrackerCalories, macroGoals.calories).percent)}%`, '--ring-color': nutritionProgress(selectedTrackerCalories, macroGoals.calories).color, '--overflow-progress': `${Math.min(100, Math.max(0, nutritionProgress(selectedTrackerCalories, macroGoals.calories).percent - 100))}%` }}>
                   <div className="nutrilog-calorie-ring-inner">
@@ -2868,7 +4248,29 @@ function App({ user, initialServerData, onRefresh, onLogout, onChangeServer }) {
             </section>
 
             {/* Food Log / History */}
-            <div className="section" style={{ margin: '0 auto' }}>
+            {trackerConflictPanel}
+            {user?.id && logEntries.filter(entry =>
+              entry.syncConflict &&
+              entry.missingServerRecord === true
+            ).map(entry => (
+              <div key={'missing-conflict-' + entry.id}
+                className="section"
+                role="region"
+                aria-label="Tracker deletion conflict"
+                style={{ margin: '12px 0', padding: 16 }}>
+                <p role="alert">
+                  A Tracker deletion needs review. The server record is unavailable.
+                </p>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={trackerConflictLoading}
+                  onClick={() => handleReviewTrackerConflict(entry)}>
+                  Review Conflict
+                </button>
+              </div>
+            ))}
+            <div className="section nutrilog-tracker-food-log" style={{ margin: '0 auto' }}>
               <div>
                 <h2 style={{ marginBottom: 4 }}>Food Log</h2>
                 <p className="food-log-timezone-note">Meal times shown in {selectedTimeZone.replaceAll('_', ' ')}.</p>
@@ -2961,6 +4363,22 @@ function App({ user, initialServerData, onRefresh, onLogout, onChangeServer }) {
                                       </button>
                                     )}
                                     {entry.name}{entry.type === 'meal' && <span className="badge-meal-small">Meal</span>}
+                                    {entry.syncConflict ? (
+                                      <button
+                                        type="button"
+                                        className="btn btn-secondary"
+                                        onClick={() => handleReviewTrackerConflict(entry)}
+                                        disabled={trackerConflictLoading}
+                                        aria-label={'Review sync conflict for ' + entry.name}
+                                        style={{ marginLeft: 8 }}
+                                      >
+                                        Review Conflict
+                                      </button>
+                                    ) : entry.pendingSync ? (
+                                      <span role="status" style={{ marginLeft: 8 }}>
+                                        Pending Sync
+                                      </span>
+                                    ) : null}
                                   </td>
                                   <td><input className="quantity-input" type="text" inputMode="decimal" defaultValue={entry.quantity ?? 1} onFocus={e => { e.target.dataset.originalQuantity = String(entry.quantity ?? 1) }} onBlur={e => { const value = e.target.value.trim(); if (!Number.isFinite(Number(value)) || Number(value) <= 0) { e.target.value = String(entry.quantity ?? 1); return; } if (Number(value) !== Number(e.target.dataset.originalQuantity)) handleUpdateLogQuantity(entry, value, e.target.dataset.originalQuantity); }} aria-label={"Quantity for " + entry.name} /></td>
                                   <td className="log-macro-cell" data-macro="calories"><span className="log-macro-label"><span aria-hidden="true">🔥</span> Calories</span><strong>{Number(entry.calories || 0).toFixed(2)}kcal</strong></td>
@@ -3004,15 +4422,7 @@ function App({ user, initialServerData, onRefresh, onLogout, onChangeServer }) {
                                           </>
                                         ) : (
                                           <>
-                                            <div style={{ fontWeight: 700, marginBottom: 8 }}>Foods in this meal</div>
-                                            <div style={{ display: 'grid', gap: 6 }}>
-                                              {entry.foods.map((food, index) => (
-                                                <div key={index} style={{ display: 'flex', justifyContent: 'space-between', gap: 10, padding: '6px 0', borderBottom: '1px solid rgba(0,0,0,0.08)' }}>
-                                                  <span>{food.name}</span>
-                                                  <span>{food.quantity}x · {Number(food.calories || 0) * (Number(food.quantity) || 1)} kcal</span>
-                                                </div>
-                                              ))}
-                                            </div>
+                                            <LoggedMealDetails foods={entry.foods || []} />
 
                                           </>
                                         )}
@@ -3075,6 +4485,22 @@ function App({ user, initialServerData, onRefresh, onLogout, onChangeServer }) {
                                       </button>
                                     )}
                                     {entry.name}{entry.type === 'meal' && <span className="badge-meal-small">Meal</span>}
+                                    {entry.syncConflict ? (
+                                      <button
+                                        type="button"
+                                        className="btn btn-secondary"
+                                        onClick={() => handleReviewTrackerConflict(entry)}
+                                        disabled={trackerConflictLoading}
+                                        aria-label={'Review sync conflict for ' + entry.name}
+                                        style={{ marginLeft: 8 }}
+                                      >
+                                        Review Conflict
+                                      </button>
+                                    ) : entry.pendingSync ? (
+                                      <span role="status" style={{ marginLeft: 8 }}>
+                                        Pending Sync
+                                      </span>
+                                    ) : null}
                                   </td>
                                   <td className="log-macro-cell" data-macro="calories"><span className="log-macro-label"><span aria-hidden="true">🔥</span> Calories</span><strong>{Number(entry.calories || 0).toFixed(2)}kcal</strong></td>
                                   <td className="log-macro-cell" data-macro="protein"><span className="log-macro-label"><span aria-hidden="true">💪</span> Protein</span><strong>{Number(entry.protein || 0).toFixed(2)}g</strong></td>
@@ -3117,15 +4543,7 @@ function App({ user, initialServerData, onRefresh, onLogout, onChangeServer }) {
                                           </>
                                         ) : (
                                           <>
-                                            <div style={{ fontWeight: 700, marginBottom: 8 }}>Foods in this meal</div>
-                                            <div style={{ display: 'grid', gap: 6 }}>
-                                              {entry.foods.map((food, index) => (
-                                                <div key={index} style={{ display: 'flex', justifyContent: 'space-between', gap: 10, padding: '6px 0', borderBottom: '1px solid rgba(0,0,0,0.08)' }}>
-                                                  <span>{food.name}</span>
-                                                  <span>{food.quantity}x · {Number(food.calories || 0) * (Number(food.quantity) || 1)} kcal</span>
-                                                </div>
-                                              ))}
-                                            </div>
+                                            <LoggedMealDetails foods={entry.foods || []} />
 
                                           </>
                                         )}
@@ -3277,221 +4695,6 @@ function App({ user, initialServerData, onRefresh, onLogout, onChangeServer }) {
 
               </div>
             </section>
-            <div className="planner-intro">
-              <h2>Daily Goals</h2>
-              <p>Customize your calorie and macro targets below.</p>
-            </div>
-
-            <div className="planner-grid">
-              {/* Current Goals Overview */}
-              <div className="section goals-overview">
-                <h3>Current Goals</h3>
-                <div className="goals-display">
-                  <div className="goal-display-item primary">
-                    <div className="goal-icon">🔥</div>
-                    <div className="goal-info">
-                      <span className="goal-label">Calories</span>
-                      <span className="goal-value">{macroGoals.calories} kcal</span>
-                    </div>
-                  </div>
-                  
-                  <div className="goal-display-item">
-                    <div className="goal-icon">🥩</div>
-                    <div className="goal-info">
-                      <span className="goal-label">Protein</span>
-                      <span className="goal-value">{macroGoals.protein}g</span>
-                    </div>
-                  </div>
-                  
-                  <div className="goal-display-item">
-                    <div className="goal-icon">🍞</div>
-                    <div className="goal-info">
-                      <span className="goal-label">Carbs</span>
-                      <span className="goal-value">{macroGoals.carbs}g</span>
-                    </div>
-                  </div>
-                  
-                  <div className="goal-display-item">
-                    <div className="goal-icon">🥑</div>
-                    <div className="goal-info">
-                      <span className="goal-label">Fat</span>
-                      <span className="goal-value">{macroGoals.fat}g</span>
-                    </div>
-                  </div>
-                  
-                  <div className="goal-display-item">
-                    <div className="goal-icon">🌾</div>
-                    <div className="goal-info">
-                      <span className="goal-label">Fiber</span>
-                      <span className="goal-value">{macroGoals.fiber}g</span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Macro Breakdown */}
-                <div className="macro-breakdown">
-                  <h4>Calorie Breakdown</h4>
-                  <div className="breakdown-bars">
-                    <div className="breakdown-item">
-                      <div className="breakdown-label">
-                        <span>Protein ({macroGoals.protein}g)</span>
-                        <span>{Math.round((macroGoals.protein * 4 / macroGoals.calories) * 100)}%</span>
-                      </div>
-                      <div className="breakdown-bar">
-                        <div 
-                          className="breakdown-fill protein"
-                          style={{ width: `${(macroGoals.protein * 4 / macroGoals.calories) * 100}%` }}
-                        ></div>
-                      </div>
-                    </div>
-                    
-                    <div className="breakdown-item">
-                      <div className="breakdown-label">
-                        <span>Carbs ({macroGoals.carbs}g)</span>
-                        <span>{Math.round((macroGoals.carbs * 4 / macroGoals.calories) * 100)}%</span>
-                      </div>
-                      <div className="breakdown-bar">
-                        <div 
-                          className="breakdown-fill carbs"
-                          style={{ width: `${(macroGoals.carbs * 4 / macroGoals.calories) * 100}%` }}
-                        ></div>
-                      </div>
-                    </div>
-                    
-                    <div className="breakdown-item">
-                      <div className="breakdown-label">
-                        <span>Fat ({macroGoals.fat}g)</span>
-                        <span>{Math.round((macroGoals.fat * 9 / macroGoals.calories) * 100)}%</span>
-                      </div>
-                      <div className="breakdown-bar">
-                        <div 
-                          className="breakdown-fill fat"
-                          style={{ width: `${(macroGoals.fat * 9 / macroGoals.calories) * 100}%` }}
-                        ></div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Edit Goals Form */}
-              <div className="section">
-                <h3>Edit Goals</h3>
-                <form onSubmit={handleSaveMacroGoals}>
-                  <div className="form-group">
-                    <label>
-                      <span className="label-icon">🔥</span>
-                      Daily Calories (kcal) *
-                    </label>
-                    <input
-                      type="number"
-                      name="calories"
-                      value={macroGoalsInput.calories}
-                      onChange={handleMacroGoalsChange}
-                      min="0"
-                      required
-                    />
-                  </div>
-
-                  <div className="form-group">
-                    <label>
-                      <span className="label-icon">🥩</span>
-                      Protein (g) *
-                    </label>
-                    <input
-                      type="number"
-                      name="protein"
-                      value={macroGoalsInput.protein}
-                      onChange={handleMacroGoalsChange}
-                      min="0"
-                      required
-                    />
-                    <span className="input-hint">{Math.round(macroGoalsInput.protein * 4)} calories from protein</span>
-                  </div>
-
-                  <div className="form-group">
-                    <label>
-                      <span className="label-icon">🍞</span>
-                      Carbohydrates (g) *
-                    </label>
-                    <input
-                      type="number"
-                      name="carbs"
-                      value={macroGoalsInput.carbs}
-                      onChange={handleMacroGoalsChange}
-                      min="0"
-                      required
-                    />
-                    <span className="input-hint">{Math.round(macroGoalsInput.carbs * 4)} calories from carbs</span>
-                  </div>
-
-                  <div className="form-group">
-                    <label>
-                      <span className="label-icon">🥑</span>
-                      Fat (g) *
-                    </label>
-                    <input
-                      type="number"
-                      name="fat"
-                      value={macroGoalsInput.fat}
-                      onChange={handleMacroGoalsChange}
-                      min="0"
-                      required
-                    />
-                    <span className="input-hint">{Math.round(macroGoalsInput.fat * 9)} calories from fat</span>
-                  </div>
-
-                  <div className="form-group">
-                    <label>
-                      <span className="label-icon">🌾</span>
-                      Fiber (g) *
-                    </label>
-                    <input
-                      type="number"
-                      name="fiber"
-                      value={macroGoalsInput.fiber}
-                      onChange={handleMacroGoalsChange}
-                      min="0"
-                      required
-                    />
-                    <span className="input-hint">Recommended: 25-38g per day</span>
-                  </div>
-
-                  <button type="submit" className="btn btn-primary">
-                    <Target size={20} />
-                    Save Goals
-                  </button>
-                </form>
-
-                {/* Quick Presets */}
-                <div className="goal-presets">
-                  <h4>Quick Presets</h4>
-                  <div className="preset-buttons">
-                    <button
-                      type="button"
-                      className="preset-btn"
-                      onClick={() => setMacroGoalsInput({ calories: 2000, protein: 150, carbs: 200, fat: 65, fiber: 28 })}
-                    >
-                      Balanced
-                    </button>
-                    <button
-                      type="button"
-                      className="preset-btn"
-                      onClick={() => setMacroGoalsInput({ calories: 2200, protein: 180, carbs: 220, fat: 70, fiber: 30 })}
-                    >
-                      High Protein
-                    </button>
-                    <button
-                      type="button"
-                      className="preset-btn"
-                      onClick={() => setMacroGoalsInput({ calories: 1800, protein: 120, carbs: 150, fat: 80, fiber: 25 })}
-                    >
-                      Low Carb
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </div>
           </div>
         )}
 
@@ -3593,6 +4796,10 @@ function App({ user, initialServerData, onRefresh, onLogout, onChangeServer }) {
             <div className="section food-library-section">
               <h2>Your Foods ({savedFoods.length})</h2>
                           <div className="food-library-controls">
+              <div className="food-library-filter" role="group" aria-label="Filter saved foods">
+                <button type="button" className={'btn btn-secondary' + (foodLibraryFilter === 'all' ? ' is-active' : '')} aria-pressed={foodLibraryFilter === 'all'} onClick={() => setFoodLibraryFilter('all')}>All</button>
+                <button type="button" className={'btn btn-secondary' + (foodLibraryFilter === 'favorites' ? ' is-active' : '')} aria-pressed={foodLibraryFilter === 'favorites'} onClick={() => setFoodLibraryFilter('favorites')}>★ Favorites</button>
+              </div>
               <div className="food-search-wrap"><Search size={18} /><input type="search" value={foodSearch} onChange={e => setFoodSearch(e.target.value)} placeholder="Search your foods..." aria-label="Search your foods" /></div>
               <label className="food-sort-control">Sort
                 <select value={foodSort} onChange={e => setFoodSort(e.target.value)}>
@@ -3608,6 +4815,12 @@ function App({ user, initialServerData, onRefresh, onLogout, onChangeServer }) {
                   <Coffee size={48} />
                   <p>No foods saved yet.</p>
                   <p style={{ fontSize: '0.9rem', marginTop: '10px' }}>Create your food database!</p>
+                </div>
+              ) : visibleFoods.length === 0 ? (
+                <div className="empty-state">
+                  <p>{foodLibraryFilter === 'favorites' && !foodSearch.trim()
+                    ? 'No favorite foods yet. Star a food to add it here.'
+                    : 'No foods match your current filters.'}</p>
                 </div>
               ) : (
                 visibleFoods.map(food => (
@@ -3950,6 +5163,105 @@ function App({ user, initialServerData, onRefresh, onLogout, onChangeServer }) {
                 </label>
               </div>
               <p className="nutrilog-meal-result-count">{visibleMeals.length} of {savedMeals.length} meals</p>
+              {mealConflictError && (
+                <p role="alert" style={{ color: '#dc2626', margin: '12px 0' }}>
+                  {mealConflictError}
+                </p>
+              )}
+              {mealConflictReview && (
+                <section
+                  aria-label="Saved Meal conflict review"
+                  style={{
+                    border: '1px solid var(--border)',
+                    borderRadius: 14,
+                    padding: 16,
+                    margin: '14px 0',
+                    background: 'var(--surface-raised)'
+                  }}
+                >
+                  <h3>Review Saved Meal Conflict</h3>
+                  <p>Compare both versions before choosing how to resolve this conflict. No changes have been made.</p>
+                  <div style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))',
+                    gap: 12,
+                    marginTop: 12
+                  }}>
+                    {[
+                      { title: 'Your device', meal: mealConflictReview.localMeal },
+                      { title: 'Current server', meal: mealConflictReview.serverMeal }
+                    ].map(version => (
+                      <div key={version.title} style={{
+                        border: '1px solid var(--border)',
+                        borderRadius: 10,
+                        padding: 12,
+                        minWidth: 0
+                      }}>
+                        <h4>{version.title}</h4>
+                        {version.meal ? (
+                          <>
+                            <p><strong>{version.meal.name}</strong></p>
+                            <p>
+                              {version.meal.calories} kcal |
+                              P: {version.meal.protein}g |
+                              C: {version.meal.carbs}g |
+                              F: {version.meal.fat}g |
+                              Fiber: {version.meal.fiber || 0}g
+                            </p>
+                            <ul>
+                              {(version.meal.foods || []).map((food, index) => (
+                                <li key={food.id || index}>
+                                  {food.name} ({food.quantity || 1}x)
+                                </li>
+                              ))}
+                            </ul>
+                          </>
+                        ) : (
+                          <p>This version is unavailable or was deleted.</p>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                  <div style={{
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    gap: 10,
+                    marginTop: 14
+                  }}>
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      disabled={mealConflictLoading || !mealConflictReview.serverMeal}
+                      onClick={handleKeepServerMeal}
+                    >
+                      Keep Server Version
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      disabled={
+                        mealConflictLoading ||
+                        !mealConflictReview.serverMeal ||
+                        mealConflictReview.method !== 'PUT'
+                      }
+                      onClick={handleKeepLocalMeal}
+                    >
+                      {mealConflictLoading ? 'Processing...' : 'Keep My Changes'}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      disabled={mealConflictLoading}
+                      onClick={() => {
+                        setMealConflictReview(null)
+                        setMealConflictError('')
+                      }}
+                    >
+                      Close Review
+                    </button>
+                  </div>
+                </section>
+              )}
               <div className="food-list">
                 {savedMeals.length === 0 ? (
                   <div className="empty-state">
@@ -3968,6 +5280,26 @@ function App({ user, initialServerData, onRefresh, onLogout, onChangeServer }) {
                     <div key={meal.id} className="food-item">
                       <div className="food-info">
                         <h3>{meal.name}</h3>
+                        {meal.syncConflict ? (
+                          <>
+                          <p role="alert" style={{ color: '#d97706', fontWeight: 600, fontSize: '0.85rem', margin: '6px 0' }}>
+                            Sync conflict — review required. Your local changes have not been uploaded.
+                          </p>
+                          <button
+                            type="button"
+                            className="btn btn-secondary"
+                            disabled={mealConflictLoading}
+                            onClick={() => handleReviewMealConflict(meal)}
+                            style={{ margin: '6px 0', fontSize: '0.85rem' }}
+                          >
+                            {mealConflictLoading ? 'Loading review...' : 'Review Conflict'}
+                          </button>
+                          </>
+                        ) : meal.pendingSync ? (
+                          <p role="status" style={{ fontSize: '0.85rem', margin: '6px 0' }}>
+                            Pending synchronization
+                          </p>
+                        ) : null}
                         <div className="food-details">
                           <span><strong>{meal.calories}</strong> kcal</span>
                           {meal.protein > 0 && <span>P: {meal.protein}g</span>}
@@ -4015,7 +5347,226 @@ function App({ user, initialServerData, onRefresh, onLogout, onChangeServer }) {
           </div>
         )}
 
-        {activeTab === 'goals' && <HealthGoals />}
+        {activeTab === 'goals' && (
+          <div className="nutrilog-goals-combined">
+            <div className="planner-intro">
+              <h2>Daily Goals</h2>
+              <p>Customize your calorie and macro targets below.</p>
+            </div>
+
+            <div className="planner-grid">
+              {/* Current Goals Overview */}
+              <div className="section goals-overview">
+                <h3>Current Goals</h3>
+                <div className="goals-display">
+                  <div className="goal-display-item primary">
+                    <div className="goal-icon">🔥</div>
+                    <div className="goal-info">
+                      <span className="goal-label">Calories</span>
+                      <span className="goal-value">{macroGoals.calories} kcal</span>
+                    </div>
+                  </div>
+                  
+                  <div className="goal-display-item">
+                    <div className="goal-icon">🥩</div>
+                    <div className="goal-info">
+                      <span className="goal-label">Protein</span>
+                      <span className="goal-value">{macroGoals.protein}g</span>
+                    </div>
+                  </div>
+                  
+                  <div className="goal-display-item">
+                    <div className="goal-icon">🍞</div>
+                    <div className="goal-info">
+                      <span className="goal-label">Carbs</span>
+                      <span className="goal-value">{macroGoals.carbs}g</span>
+                    </div>
+                  </div>
+                  
+                  <div className="goal-display-item">
+                    <div className="goal-icon">🥑</div>
+                    <div className="goal-info">
+                      <span className="goal-label">Fat</span>
+                      <span className="goal-value">{macroGoals.fat}g</span>
+                    </div>
+                  </div>
+                  
+                  <div className="goal-display-item">
+                    <div className="goal-icon">🌾</div>
+                    <div className="goal-info">
+                      <span className="goal-label">Fiber</span>
+                      <span className="goal-value">{macroGoals.fiber}g</span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Macro Breakdown */}
+                <div className="macro-breakdown">
+                  <h4>Calorie Breakdown</h4>
+                  <div className="breakdown-bars">
+                    <div className="breakdown-item">
+                      <div className="breakdown-label">
+                        <span>Protein ({macroGoals.protein}g)</span>
+                        <span>{Math.round((macroGoals.protein * 4 / macroGoals.calories) * 100)}%</span>
+                      </div>
+                      <div className="breakdown-bar">
+                        <div 
+                          className="breakdown-fill protein"
+                          style={{ width: `${(macroGoals.protein * 4 / macroGoals.calories) * 100}%` }}
+                        ></div>
+                      </div>
+                    </div>
+                    
+                    <div className="breakdown-item">
+                      <div className="breakdown-label">
+                        <span>Carbs ({macroGoals.carbs}g)</span>
+                        <span>{Math.round((macroGoals.carbs * 4 / macroGoals.calories) * 100)}%</span>
+                      </div>
+                      <div className="breakdown-bar">
+                        <div 
+                          className="breakdown-fill carbs"
+                          style={{ width: `${(macroGoals.carbs * 4 / macroGoals.calories) * 100}%` }}
+                        ></div>
+                      </div>
+                    </div>
+                    
+                    <div className="breakdown-item">
+                      <div className="breakdown-label">
+                        <span>Fat ({macroGoals.fat}g)</span>
+                        <span>{Math.round((macroGoals.fat * 9 / macroGoals.calories) * 100)}%</span>
+                      </div>
+                      <div className="breakdown-bar">
+                        <div 
+                          className="breakdown-fill fat"
+                          style={{ width: `${(macroGoals.fat * 9 / macroGoals.calories) * 100}%` }}
+                        ></div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Edit Goals Form */}
+              <div className="section">
+                <h3>Edit Goals</h3>
+                <form onSubmit={handleSaveMacroGoals}>
+                  <div className="form-group">
+                    <label>
+                      <span className="label-icon">🔥</span>
+                      Daily Calories (kcal) *
+                    </label>
+                    <input
+                      type="number"
+                      name="calories"
+                      value={macroGoalsInput.calories}
+                      onChange={handleMacroGoalsChange}
+                      min="0"
+                      required
+                    />
+                  </div>
+
+                  <div className="form-group">
+                    <label>
+                      <span className="label-icon">🥩</span>
+                      Protein (g) *
+                    </label>
+                    <input
+                      type="number"
+                      name="protein"
+                      value={macroGoalsInput.protein}
+                      onChange={handleMacroGoalsChange}
+                      min="0"
+                      required
+                    />
+                    <span className="input-hint">{Math.round(macroGoalsInput.protein * 4)} calories from protein</span>
+                  </div>
+
+                  <div className="form-group">
+                    <label>
+                      <span className="label-icon">🍞</span>
+                      Carbohydrates (g) *
+                    </label>
+                    <input
+                      type="number"
+                      name="carbs"
+                      value={macroGoalsInput.carbs}
+                      onChange={handleMacroGoalsChange}
+                      min="0"
+                      required
+                    />
+                    <span className="input-hint">{Math.round(macroGoalsInput.carbs * 4)} calories from carbs</span>
+                  </div>
+
+                  <div className="form-group">
+                    <label>
+                      <span className="label-icon">🥑</span>
+                      Fat (g) *
+                    </label>
+                    <input
+                      type="number"
+                      name="fat"
+                      value={macroGoalsInput.fat}
+                      onChange={handleMacroGoalsChange}
+                      min="0"
+                      required
+                    />
+                    <span className="input-hint">{Math.round(macroGoalsInput.fat * 9)} calories from fat</span>
+                  </div>
+
+                  <div className="form-group">
+                    <label>
+                      <span className="label-icon">🌾</span>
+                      Fiber (g) *
+                    </label>
+                    <input
+                      type="number"
+                      name="fiber"
+                      value={macroGoalsInput.fiber}
+                      onChange={handleMacroGoalsChange}
+                      min="0"
+                      required
+                    />
+                    <span className="input-hint">Recommended: 25-38g per day</span>
+                  </div>
+
+                  <button type="submit" className="btn btn-primary">
+                    <Target size={20} />
+                    Save Goals
+                  </button>
+                </form>
+
+                {/* Quick Presets */}
+                <div className="goal-presets">
+                  <h4>Quick Presets</h4>
+                  <div className="preset-buttons">
+                    <button
+                      type="button"
+                      className="preset-btn"
+                      onClick={() => setMacroGoalsInput({ calories: 2000, protein: 150, carbs: 200, fat: 65, fiber: 28 })}
+                    >
+                      Balanced
+                    </button>
+                    <button
+                      type="button"
+                      className="preset-btn"
+                      onClick={() => setMacroGoalsInput({ calories: 2200, protein: 180, carbs: 220, fat: 70, fiber: 30 })}
+                    >
+                      High Protein
+                    </button>
+                    <button
+                      type="button"
+                      className="preset-btn"
+                      onClick={() => setMacroGoalsInput({ calories: 1800, protein: 120, carbs: 150, fat: 80, fiber: 25 })}
+                    >
+                      Low Carb
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <HealthGoals />
+          </div>
+        )}
 
         {activeTab === 'activity' && <ActivityBoard />}
 

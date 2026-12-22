@@ -3594,7 +3594,7 @@ body {
 @media (max-width: 700px) {
   .date-entries .entries-table tbody { gap: 12px; }
   .date-entries .entries-table tbody tr:not(:has(> td[colspan])) {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     padding: 14px 12px;
     gap: 10px 4px;
     border-radius: 16px;
@@ -4114,7 +4114,27 @@ body {
     color: var(--text, #f2f4f5);
   }
   .logged-meal-editor-panel .meal-food-info span:first-child { color: inherit; overflow-wrap: anywhere; }
-  .logged-meal-editor-panel .meal-food-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+  .logged-meal-editor-panel .meal-food-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+  }
+  .logged-meal-editor-panel .meal-food-item,
+  .logged-meal-editor-panel .meal-food-info {
+    min-width: 0;
+    box-sizing: border-box;
+  }
+  .logged-meal-editor-panel .meal-food-controls .btn {
+    max-width: 100%;
+    width: auto;
+    min-width: 0;
+    box-sizing: border-box;
+  }
   .logged-meal-editor-panel .quantity-input { width: 100px; min-height: 44px; box-sizing: border-box; font-size: 16px; }
   .logged-meal-editor-panel .btn { min-height: 42px; }
   .logged-meal-editor-panel input { font-size: 16px; }
@@ -4327,21 +4347,321 @@ body {
   .logged-meal-properties { grid-template-columns: minmax(0, 1fr); gap: 10px; }
 }
 
-/* Mobile light-mode navigation: readable inactive tabs and theme-derived active accent. */
-@media (max-width: 640px) {
-  :root[data-mode="light"] .header .tab-navigation:not(.tab-navigation-customizing) {
-    background: var(--surface, #fff);
-    border-top-color: var(--border, #d4d4ce);
+/* DEV-UI: Compact mobile Food Log entries. */
+@media (max-width: 700px) {
+  .date-entries .entries-table tbody tr:not(:has(> td[colspan])) {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px 6px;
+    padding: 12px;
   }
-  :root[data-mode="light"] .header .tab-navigation:not(.tab-navigation-customizing) > .tab-btn.mobile-primary-tab,
-  :root[data-mode="light"] .header .tab-navigation:not(.tab-navigation-customizing) > .tab-btn.mobile-more-toggle {
-    color: var(--text, #1f2933) !important;
+
+  .date-entries .entries-table tbody td.time-cell {
+    font-size: .7rem;
+    padding: 0;
+  }
+
+  .date-entries .entries-table tbody td.name-cell {
+    padding: 0 0 8px;
+    font-size: .94rem;
+    line-height: 1.4;
+  }
+
+  .date-entries .entries-table tbody td.log-macro-cell {
     background: transparent;
-    border-color: transparent;
+    border-radius: 0;
+    padding: 2px 0;
+    gap: 3px;
+    min-height: 0;
   }
-  :root[data-mode="light"] .header .tab-navigation:not(.tab-navigation-customizing) > .tab-btn.mobile-primary-tab.active {
-    color: var(--accent-dark, var(--accent)) !important;
-    background: var(--accent-pale, transparent);
-    border-color: var(--accent-border, transparent);
+
+  .date-entries .entries-table tbody td.log-macro-cell[data-macro="calories"] {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: 8px;
+    padding: 4px 0;
+  }
+
+  .date-entries .entries-table tbody td.log-macro-cell[data-macro="calories"] strong {
+    font-size: .95rem;
+  }
+
+  .date-entries .entries-table tbody td.log-macro-cell:not([data-macro="calories"]) {
+    grid-column: span 1;
+  }
+
+  .date-entries .entries-table tbody td.log-macro-cell .log-macro-label {
+    font-size: .65rem;
+    opacity: .8;
+  }
+
+  .date-entries .entries-table tbody td.log-macro-cell strong {
+    font-size: .73rem;
+  }
+
+  .date-entries .current-log tbody td:nth-child(3) {
+    grid-column: 1 / 2;
+    border-top: 0;
+    padding: 0;
+    align-self: center;
+  }
+
+  .date-entries .entries-table tbody td:last-child {
+    grid-column: 2 / -1;
+    justify-self: end;
+    align-self: center;
+  }
+}
+
+/* DEV-UI: Mobile Food Log final spacing refinement. */
+@media (max-width: 700px) {
+  .date-entries .entries-table tbody td.log-macro-cell[data-macro="calories"] {
+    align-items: center;
+    justify-content: flex-start;
+    gap: 8px;
+  }
+
+  .date-entries .entries-table tbody td.log-macro-cell[data-macro="calories"] .log-macro-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    white-space: nowrap;
+  }
+
+  .date-entries .entries-table tbody td.log-macro-cell:not([data-macro="calories"]) .log-macro-label {
+    font-size: .62rem;
+    line-height: 1.15;
+  }
+
+  .date-entries .entries-table tbody td.log-macro-cell .log-macro-label [aria-hidden="true"] {
+    font-size: .85em;
+  }
+
+  .date-entries .current-log tbody td:nth-child(3) .quantity-input {
+    width: 56px;
+    max-width: 56px;
+    min-height: 34px;
+    padding: 4px 6px;
+    box-sizing: border-box;
+    text-align: center;
+  }
+
+  .date-entries .entries-table tbody td:last-child {
+    margin: 0;
+  }
+}
+
+/* DEV-UI: Final mobile Food Log calorie and icon polish. */
+@media (max-width: 700px) {
+  /* Present calories as a compact icon + value. */
+  .date-entries .entries-table tbody
+  td.log-macro-cell[data-macro="calories"] {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 6px;
+  }
+
+  .date-entries .entries-table tbody
+  td.log-macro-cell[data-macro="calories"] .log-macro-label {
+    font-size: 0;
+    line-height: 1;
+  }
+
+  .date-entries .entries-table tbody
+  td.log-macro-cell[data-macro="calories"] .log-macro-label [aria-hidden="true"] {
+    font-size: 15px;
+  }
+
+  .date-entries .entries-table tbody
+  td.log-macro-cell[data-macro="calories"] strong {
+    font-size: .9rem;
+    line-height: 1.3;
+  }
+
+  /* Improve macro icon visibility without enlarging cards. */
+  .date-entries .entries-table tbody
+  td.log-macro-cell:not([data-macro="calories"])
+  .log-macro-label [aria-hidden="true"] {
+    font-size: 13px;
+  }
+}
+
+/* DEV-UI: Center calories above the mobile macro row. */
+@media (max-width: 700px) {
+  .date-entries .entries-table tbody
+  td.log-macro-cell[data-macro="calories"] {
+    justify-content: center;
+    text-align: center;
+  }
+}
+
+/* DEV-UI: Center the complete calorie line on mobile. */
+@media (max-width: 700px) {
+  .date-entries .entries-table tbody
+  tr:not(:has(> td[colspan]))
+  > td.log-macro-cell[data-macro="calories"] {
+    grid-column: 1 / -1;
+    width: 100%;
+    box-sizing: border-box;
+    justify-self: stretch;
+    justify-content: center !important;
+    text-align: center;
+  }
+}
+
+
+/* NUTRILOG LOGGED MEAL DETAILS V1 */
+.logged-meal-details {
+  width: 100%;
+  box-sizing: border-box;
+  color: var(--text);
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 12px 14px;
+}
+
+.logged-meal-details-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.logged-meal-details-header strong {
+  font-size: .9rem;
+}
+
+.logged-meal-details-header span {
+  color: var(--text-muted);
+  font-size: .78rem;
+}
+
+.logged-meal-ingredients {
+  display: grid;
+}
+
+.logged-meal-ingredient {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 0;
+  border-top: 1px solid var(--border);
+}
+
+.logged-meal-ingredient-info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.logged-meal-ingredient-info strong {
+  font-size: .86rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.logged-meal-ingredient-info small {
+  font-size: .75rem;
+  color: var(--text-muted);
+}
+
+.logged-meal-ingredient-calories {
+  flex: 0 0 auto;
+  font-size: .84rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+@media (max-width: 700px) {
+  .logged-meal-details {
+    padding: 10px 12px;
+  }
+
+  .logged-meal-ingredient {
+    padding: 8px 0;
+  }
+}
+
+
+/* NUTRILOG MOBILE MEAL EDITOR VIEWPORT FIX */
+@media (max-width: 640px) {
+  .nutrilog-tracker-food-log:has(.logged-meal-editor-panel),
+  .food-log-history-section:has(.logged-meal-editor-panel) {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+}
+
+
+/* NUTRILOG DESKTOP FOOD LOG ACTION ALIGNMENT */
+@media (min-width: 701px) {
+  .date-entries .entries-table tbody tr:not(:has(> td[colspan])) > td:last-child {
+    white-space: nowrap;
+    text-align: right;
+  }
+
+  .date-entries .entries-table tbody tr:not(:has(> td[colspan])) > td:last-child .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: auto;
+    min-width: 0;
+    min-height: 34px;
+    padding: 6px 12px;
+    gap: 6px;
+    vertical-align: middle;
+  }
+
+  .date-entries .entries-table tbody tr:not(:has(> td[colspan])) > td:last-child .btn-icon-delete {
+    display: inline-flex;
+    width: 34px;
+    height: 34px;
+    vertical-align: middle;
+    margin-left: 6px;
+  }
+}
+
+
+/* NUTRILOG DESKTOP LOGGED MEAL EDITOR ALIGNMENT */
+@media (min-width: 701px) {
+  .logged-meal-editor-panel .logged-meal-editor-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+
+  .logged-meal-editor-panel .logged-meal-editor-heading h3 {
+    flex: 1 1 auto;
+    min-width: 0;
+    white-space: nowrap;
+  }
+
+  .logged-meal-editor-panel .logged-meal-editor-heading .btn {
+    flex: 0 0 auto;
+    width: auto;
+    min-width: 0;
+    padding: 7px 14px;
+  }
+
+  .logged-meal-editor-panel > div:last-child:has(> .btn-primary) {
+    display: flex !important;
+    flex-direction: row;
+    justify-content: flex-start;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .logged-meal-editor-panel > div:last-child:has(> .btn-primary) > .btn {
+    flex: 0 0 auto;
+    width: auto;
+    min-width: 0;
+    padding: 9px 16px;
   }
 }
